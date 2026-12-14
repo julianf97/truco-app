@@ -1,0 +1,28 @@
+{
+  "name": "truco-app",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm-run-all --parallel --print-label dev:frontend dev:backend",
+    "dev:frontend": "npm run dev --workspace=@truco/frontend",
+    "dev:backend": "npm run dev --workspace=@truco/backend",
+    "build": "npm run build --workspace=@truco/shared-types && npm run build --workspace=@truco/game-engine && npm run build --workspace=@truco/frontend && npm run build --workspace=@truco/backend",
+    "lint": "eslint .",
+    "test": "npm run test --workspace=@truco/backend",
+    "typecheck": "npm run typecheck --workspace=@truco/shared-types && npm run typecheck --workspace=@truco/game-engine && npm run typecheck --workspace=@truco/frontend",
+    "format": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.15.0",
+    "npm-run-all": "^4.1.5",
+    "prettier": "^3.6.2",
+    "typescript-eslint": "^8.46.0"
+  }
+}
