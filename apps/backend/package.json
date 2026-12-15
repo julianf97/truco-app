@@ -8,24 +8,31 @@
     "start": "node src/server.js",
     "build": "node --eval \"console.log('Backend JavaScript: no build step required.')\"",
     "lint": "eslint .",
-    "test": "node --test",
+    "test": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand",
     "db:create": "node src/db/scripts/create-database.js",
     "db:schema": "node src/db/scripts/create-schema.js",
     "db:migrate": "node src/db/scripts/migrate.js",
     "db:status": "node src/db/scripts/migration-status.js",
-    "db:setup": "npm run db:create && npm run db:schema && npm run db:migrate"
+    "db:setup": "npm run db:create && npm run db:schema && npm run db:migrate",
+    "test:watch": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --watch",
+    "test:coverage": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand --coverage"
   },
   "dependencies": {
     "@truco/game-engine": "^0.1.0",
     "@truco/shared-types": "^0.1.0",
+    "bcrypt": "^6.0.0",
     "dotenv": "^18.0.10",
     "express": "^5.1.0",
+    "express-validator": "^7.3.2",
+    "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
     "pg-hstore": "^2.3.4",
     "sequelize": "^6.37.8",
+    "swagger-ui-express": "^5.0.1",
     "umzug": "^3.8.3"
   },
   "devDependencies": {
+    "jest": "^30.5.2",
     "supertest": "^7.1.4"
   }
 }

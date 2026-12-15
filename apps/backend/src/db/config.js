@@ -1,11 +1,14 @@
-import dotenv from 'dotenv';
+﻿import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const environmentPath = resolve(currentDirectory, '../../.env');
 
-dotenv.config({ path: environmentPath });
+dotenv.config({
+  path: environmentPath,
+  quiet: process.env.NODE_ENV === 'test',
+});
 
 const IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

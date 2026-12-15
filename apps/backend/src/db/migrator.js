@@ -9,7 +9,7 @@ const currentDirectory = dirname(fileURLToPath(import.meta.url));
 export function createMigrator() {
   return new Umzug({
     migrations: {
-      glob: resolve(currentDirectory, 'migrations/*.js'),
+      glob: ['*.js', { cwd: resolve(currentDirectory, 'migrations') }],
     },
     context: sequelize.getQueryInterface(),
     storage: new SequelizeStorage({

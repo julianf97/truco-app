@@ -1,0 +1,304 @@
+﻿const openapiDocument = {
+  openapi: '3.0.3',
+  info: {
+    title: 'Truco API',
+    version: '0.1.0',
+    description:
+      'Interactive documentation for the backend authentication API.',
+  },
+  servers: [
+    {
+      url: 'http://localhost:3000',
+      description: 'Local development server',
+    },
+  ],
+  tags: [
+    {
+      name: 'Authentication',
+      description:
+        'User registration, session management, and current user access.',
+    },
+  ],
+  paths: {
+    '/auth/register': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Register a user',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/RegisterRequest',
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'User registered and authenticated.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/AuthResponse',
+                },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/ValidationError' },
+          409: { $ref: '#/components/responses/ConflictError' },
+        },
+      },
+    },
+    '/auth/login': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Log in',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/LoginRequest',
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Authenticated session.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/AuthResponse',
+                },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/ValidationError' },
+          401: { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/auth/refresh': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Rotate a refresh token',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/RefreshRequest',
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'New access and refresh tokens.',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/AuthResponse',
+                },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/ValidationError' },
+          401: { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+    '/auth/logout': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Revoke a refresh token',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/RefreshRequest',
+              },
+            },
+          },
+        },
+        responses: {
+          204: {
+            description: 'The refresh token was revoked when it existed.',
+          },
+          400: { $ref: '#/components/responses/ValidationError' },
+        },
+      },
+    },
+    '/auth/me': {
+      get: {
+        tags: ['Authentication'],
+        summary: 'Get the authenticated user',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Current authenticated user.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['user'],
+                  properties: {
+                    user: { $ref: '#/components/schemas/User' },
+                  },
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/AuthenticationError' },
+        },
+      },
+    },
+  },
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+      },
+    },
+    schemas: {
+      RegisterRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['username', 'email', 'password'],
+        properties: {
+          username: {
+            type: 'string',
+            minLength: 3,
+            maxLength: 255,
+            pattern: '^[a-zA-Z0-9_]+$',
+            example: 'julian_97',
+          },
+          email: {
+            type: 'string',
+            format: 'email',
+            example: 'julian@example.com',
+          },
+          password: {
+            type: 'string',
+            minLength: 12,
+            maxLength: 128,
+            format: 'password',
+            example: 'secure-password-123',
+          },
+        },
+      },
+      LoginRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['email', 'password'],
+        properties: {
+          email: {
+            type: 'string',
+            format: 'email',
+          },
+          password: {
+            type: 'string',
+            minLength: 12,
+            maxLength: 128,
+            format: 'password',
+          },
+        },
+      },
+      RefreshRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['refreshToken'],
+        properties: {
+          refreshToken: {
+            type: 'string',
+            minLength: 1,
+          },
+        },
+      },
+      User: {
+        type: 'object',
+        required: [
+          'id',
+          'username',
+          'email',
+          'role',
+          'enabled',
+          'createdAt',
+          'updatedAt',
+        ],
+        properties: {
+          id: { type: 'integer', example: 1 },
+          username: { type: 'string', example: 'julian_97' },
+          email: {
+            type: 'string',
+            format: 'email',
+            example: 'julian@example.com',
+          },
+          role: { type: 'string', example: 'regular' },
+          enabled: { type: 'boolean', example: true },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      AuthResponse: {
+        type: 'object',
+        required: ['user', 'accessToken', 'refreshToken', 'tokenType'],
+        properties: {
+          user: { $ref: '#/components/schemas/User' },
+          accessToken: { type: 'string' },
+          refreshToken: { type: 'string' },
+          tokenType: { type: 'string', example: 'Bearer' },
+        },
+      },
+      Error: {
+        type: 'object',
+        required: ['error'],
+        properties: {
+          error: {
+            type: 'object',
+            required: ['code', 'message'],
+            properties: {
+              code: { type: 'string', example: 'VALIDATION_ERROR' },
+              message: { type: 'string' },
+              details: { type: 'array', items: { type: 'object' } },
+            },
+          },
+        },
+      },
+    },
+    responses: {
+      ValidationError: {
+        description: 'Request validation failed.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Error' },
+          },
+        },
+      },
+      AuthenticationError: {
+        description: 'Authentication failed or the token is invalid.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Error' },
+          },
+        },
+      },
+      ConflictError: {
+        description:
+          'A user with the submitted username or email already exists.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Error' },
+          },
+        },
+      },
+    },
+  },
+};
+
+export default openapiDocument;
