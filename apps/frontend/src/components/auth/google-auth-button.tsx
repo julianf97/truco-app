@@ -3,10 +3,11 @@ import useGoogleIdentity from '../../hooks/use-google-identity.js';
 
 interface GoogleAuthButtonProps {
   isSubmitting: boolean;
+  label: string;
   onCredential: (credential: string) => void;
 }
 
-export default function GoogleAuthButton({ isSubmitting, onCredential }: GoogleAuthButtonProps) {
+export default function GoogleAuthButton({ isSubmitting, label, onCredential }: GoogleAuthButtonProps) {
   const { buttonRef, isConfigured } = useGoogleIdentity(onCredential);
 
   if (!isConfigured) {
@@ -17,7 +18,7 @@ export default function GoogleAuthButton({ isSubmitting, onCredential }: GoogleA
     <div className={`relative h-[52px] ${isSubmitting ? 'pointer-events-none opacity-60' : ''}`} aria-busy={isSubmitting}>
       <div className="flex h-[52px] items-center justify-center gap-3 rounded-[11px] border border-border bg-white px-4 text-sm font-semibold text-text shadow-[0_2px_4px_rgba(0,0,0,0.1)]">
         <img className="size-6 mix-blend-multiply" src={googleLogo} alt="" aria-hidden="true" />
-        <span>Continuar con Google</span>
+        <span>{label}</span>
       </div>
       <div ref={buttonRef} className="absolute inset-0 opacity-0 [&_iframe]:h-full! [&_iframe]:w-full!" aria-label="Continuar con Google" />
     </div>

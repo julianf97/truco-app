@@ -83,6 +83,11 @@ export const loginValidation = [
   checkExact([], { locations: ['body'] }),
 ];
 
+export const setPasswordValidation = [
+  passwordValidator,
+  checkExact([], { locations: ['body'] }),
+];
+
 export const googleLoginValidation = [
   googleCredentialValidator,
   checkExact([], { locations: ['body'] }),

@@ -1,4 +1,4 @@
-﻿import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const transaction = { LOCK: { UPDATE: 'UPDATE' } };
 const sequelize = {
@@ -21,6 +21,7 @@ const userRepository = {
   findUserByGoogleSubject: jest.fn(),
   updateGoogleSubject: jest.fn(),
   updateLastLoginAt: jest.fn(),
+  updatePasswordHash: jest.fn(),
 };
 const googleIdentity = {
   createGoogleUsername: jest.fn(() => 'google_1234567890abcdef'),
@@ -63,6 +64,7 @@ const user = {
 };
 
 beforeEach(() => {
+  delete user.googleSubject;
   jest.clearAllMocks();
   bcrypt.hash.mockResolvedValue('new-password-hash');
   bcrypt.compare.mockResolvedValue(true);
@@ -229,8 +231,16 @@ describe('auth service', () => {
     expect(result.refreshToken).toBe('refresh-token');
   });
 
-  test('creates and authenticates a new Google user from a verified identity', async () => {
-    const result = await authService.loginWithGoogle('google-id-token');
+  test('does not create an account while signing in with an unknown Google identity', async () => {
+    await expect(authService.loginWithGoogle('google-id-token')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'GOOGLE_ACCOUNT_NOT_FOUND',
+    });
+    expect(userRepository.createUser).not.toHaveBeenCalled();
+  });
+
+  test('creates and authenticates a new Google user only from the registration flow', async () => {
+    const result = await authService.registerWithGoogle('google-id-token');
 
     expect(googleIdentity.verifyGoogleCredential).toHaveBeenCalledWith(
       'google-id-token',
@@ -247,15 +257,30 @@ describe('auth service', () => {
     expect(result.accessToken).toBe('access-token');
   });
 
-  test('requires explicit linking when a password account has the Google email', async () => {
+  test('rejects Google registration when that identity already has an account', async () => {
+    userRepository.findUserByGoogleSubject.mockResolvedValue({
+      ...user,
+      googleSubject: 'google-subject',
+    });
+
+    await expect(authService.registerWithGoogle('google-id-token')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'GOOGLE_ACCOUNT_ALREADY_REGISTERED',
+    });
+    expect(userRepository.createUser).not.toHaveBeenCalled();
+  });
+
+  test('links a password account when Google verifies the same email', async () => {
     userRepository.findUserByEmail.mockResolvedValue(user);
 
-    await expect(
-      authService.loginWithGoogle('google-id-token'),
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'GOOGLE_ACCOUNT_LINK_REQUIRED',
+    await expect(authService.loginWithGoogle('google-id-token')).resolves.toMatchObject({
+      user: { id: 7, hasGoogleLogin: true, hasPassword: true },
     });
+    expect(userRepository.updateGoogleSubject).toHaveBeenCalledWith(
+      7,
+      'google-subject',
+      { transaction },
+    );
   });
 
   test('authenticates a previously linked Google user without creating another account', async () => {
@@ -270,32 +295,36 @@ describe('auth service', () => {
     expect(userRepository.createUser).not.toHaveBeenCalled();
   });
 
-  test('links a Google identity to the current user and prevents cross-account links', async () => {
-    userRepository.findEnabledUserById.mockResolvedValue(user);
+  test('allows a Google-only account to configure its first password', async () => {
+    const googleOnlyUser = {
+      ...user,
+      passwordHash: null,
+      googleSubject: 'google-subject',
+    };
+    userRepository.findEnabledUserById.mockResolvedValue(googleOnlyUser);
 
     await expect(
-      authService.linkGoogleAccount(7, 'google-id-token'),
+      authService.setPassword(7, 'secure-password-123'),
     ).resolves.toMatchObject({
       id: 7,
+      hasGoogleLogin: true,
+      hasPassword: true,
     });
-    expect(userRepository.updateGoogleSubject).toHaveBeenCalledWith(
+    expect(userRepository.updatePasswordHash).toHaveBeenCalledWith(
       7,
-      'google-subject',
+      'new-password-hash',
       { transaction },
     );
-
-    userRepository.findUserByGoogleSubject.mockResolvedValue({
-      ...user,
-      id: 8,
-    });
-    await expect(
-      authService.linkGoogleAccount(7, 'google-id-token'),
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'GOOGLE_ACCOUNT_ALREADY_LINKED',
-    });
   });
 
+  test('rejects password setup when a password already exists', async () => {
+    await expect(
+      authService.setPassword(7, 'secure-password-123'),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PASSWORD_ALREADY_CONFIGURED',
+    });
+  });
   test('revokes an existing refresh token on logout and accepts unknown tokens', async () => {
     refreshTokenRepository.findRefreshTokenByHash.mockResolvedValueOnce({
       id: 3,
@@ -316,6 +345,8 @@ describe('auth service', () => {
       email: 'julian@example.com',
       role: 'regular',
       enabled: true,
+      hasGoogleLogin: false,
+      hasPassword: true,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     });

@@ -14,6 +14,7 @@ import {
   findUserByGoogleSubject,
   updateGoogleSubject,
   updateLastLoginAt,
+  updatePasswordHash,
 } from '../repositories/user-repository.js';
 import {
   createAccessToken,
@@ -38,17 +39,11 @@ function toUserResponse(user) {
     email: user.email,
     role: user.role,
     enabled: user.enabled,
+    hasGoogleLogin: Boolean(user.googleSubject),
+    hasPassword: Boolean(user.passwordHash),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
-}
-
-function createGoogleLinkRequiredError() {
-  return new AppError(
-    'An account with this email already exists. Sign in with your password and link Google from your account settings.',
-    409,
-    'GOOGLE_ACCOUNT_LINK_REQUIRED',
-  );
 }
 
 async function issueTokens(user, transaction) {
@@ -140,18 +135,18 @@ export async function loginWithGoogle(credential) {
       });
 
       if (existingUser) {
-        throw createGoogleLinkRequiredError();
+        await updateGoogleSubject(existingUser.id, googleIdentity.subject, {
+          transaction,
+        });
+        existingUser.googleSubject = googleIdentity.subject;
+        user = existingUser;
+      } else {
+        throw new AppError(
+          'No account is registered with this Google identity.',
+          401,
+          AUTH_ERROR_CODES.GOOGLE_ACCOUNT_NOT_FOUND,
+        );
       }
-
-      user = await createUser(
-        {
-          username: createGoogleUsername(googleIdentity.subject),
-          email: googleIdentity.email,
-          passwordHash: null,
-          googleSubject: googleIdentity.subject,
-        },
-        { transaction },
-      );
     }
 
     if (!user.enabled) {
@@ -166,22 +161,61 @@ export async function loginWithGoogle(credential) {
   });
 }
 
-export async function linkGoogleAccount(userId, credential) {
+export async function registerWithGoogle(credential) {
   const googleIdentity = await verifyGoogleCredential(credential);
 
   return sequelize.transaction(async (transaction) => {
-    const [currentUser, linkedUser] = await Promise.all([
-      findEnabledUserById(userId, {
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      }),
-      findUserByGoogleSubject(googleIdentity.subject, {
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      }),
-    ]);
+    const googleUser = await findUserByGoogleSubject(googleIdentity.subject, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
 
-    if (!currentUser) {
+    if (googleUser) {
+      throw new AppError(
+        'An account is already registered with this Google identity.',
+        409,
+        AUTH_ERROR_CODES.GOOGLE_ACCOUNT_ALREADY_REGISTERED,
+      );
+    }
+
+    const emailUser = await findUserByEmail(googleIdentity.email, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (emailUser) {
+      throw new AppError(
+        'An account is already registered with this email.',
+        409,
+        AUTH_ERROR_CODES.EMAIL_ALREADY_REGISTERED,
+      );
+    }
+
+    const user = await createUser(
+      {
+        username: createGoogleUsername(googleIdentity.subject),
+        email: googleIdentity.email,
+        passwordHash: null,
+        googleSubject: googleIdentity.subject,
+      },
+      { transaction },
+    );
+
+    return createAuthenticatedResponse(user, transaction);
+  });
+}
+
+export async function setPassword(userId, password) {
+  const { bcryptSaltRounds } = getJwtConfig();
+  const passwordHash = await bcrypt.hash(password, bcryptSaltRounds);
+
+  return sequelize.transaction(async (transaction) => {
+    const user = await findEnabledUserById(userId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!user) {
       throw new AppError(
         'The authenticated user is unavailable.',
         401,
@@ -189,21 +223,18 @@ export async function linkGoogleAccount(userId, credential) {
       );
     }
 
-    if (linkedUser && linkedUser.id !== currentUser.id) {
+    if (user.passwordHash || !user.googleSubject) {
       throw new AppError(
-        'This Google account is already linked to another user.',
+        'A password is already configured for this account.',
         409,
-        'GOOGLE_ACCOUNT_ALREADY_LINKED',
+        'PASSWORD_ALREADY_CONFIGURED',
       );
     }
 
-    if (!linkedUser) {
-      await updateGoogleSubject(currentUser.id, googleIdentity.subject, {
-        transaction,
-      });
-    }
+    await updatePasswordHash(user.id, passwordHash, { transaction });
+    user.passwordHash = passwordHash;
 
-    return toUserResponse(currentUser);
+    return toUserResponse(user);
   });
 }
 

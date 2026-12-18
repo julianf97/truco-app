@@ -228,6 +228,8 @@
           'email',
           'role',
           'enabled',
+          'hasGoogleLogin',
+          'hasPassword',
           'createdAt',
           'updatedAt',
         ],
@@ -241,6 +243,8 @@
           },
           role: { type: 'string', example: 'regular' },
           enabled: { type: 'boolean', example: true },
+          hasGoogleLogin: { type: 'boolean', example: true },
+          hasPassword: { type: 'boolean', example: false },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
         },
@@ -301,10 +305,10 @@
   },
 };
 
-openapiDocument.paths['/auth/google'] = {
+openapiDocument.paths['/auth/google/login'] = {
   post: {
     tags: ['Authentication'],
-    summary: 'Sign in with a Google ID token',
+    summary: 'Sign in with an existing Google-linked account',
     requestBody: {
       required: true,
       content: {
@@ -315,7 +319,7 @@ openapiDocument.paths['/auth/google'] = {
     },
     responses: {
       200: {
-        description: 'Authenticated session for a Google account.',
+        description: 'Authenticated session for an existing Google-linked account.',
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/AuthResponse' },
@@ -324,16 +328,14 @@ openapiDocument.paths['/auth/google'] = {
       },
       400: { $ref: '#/components/responses/ValidationError' },
       401: { $ref: '#/components/responses/AuthenticationError' },
-      409: { $ref: '#/components/responses/ConflictError' },
     },
   },
 };
 
-openapiDocument.paths['/auth/google/link'] = {
+openapiDocument.paths['/auth/google/register'] = {
   post: {
     tags: ['Authentication'],
-    summary: 'Link Google to the authenticated password account',
-    security: [{ bearerAuth: [] }],
+    summary: 'Register a new account with a Google ID token',
     requestBody: {
       required: true,
       content: {
@@ -343,8 +345,36 @@ openapiDocument.paths['/auth/google/link'] = {
       },
     },
     responses: {
+      201: {
+        description: 'New authenticated session for a Google account.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/AuthResponse' },
+          },
+        },
+      },
+      400: { $ref: '#/components/responses/ValidationError' },
+      409: { $ref: '#/components/responses/ConflictError' },
+    },
+  },
+};
+
+openapiDocument.paths['/auth/password'] = {
+  post: {
+    tags: ['Authentication'],
+    summary: 'Set the first password for a Google-only account',
+    security: [{ bearerAuth: [] }],
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/SetPasswordRequest' },
+        },
+      },
+    },
+    responses: {
       200: {
-        description: 'Google identity linked to the current user.',
+        description: 'Password configured for the current user.',
         content: {
           'application/json': {
             schema: {
@@ -372,6 +402,20 @@ openapiDocument.components.schemas.GoogleCredentialRequest = {
     credential: {
       type: 'string',
       description: 'Google Identity Services ID token.',
+    },
+  },
+};
+
+openapiDocument.components.schemas.SetPasswordRequest = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['password'],
+  properties: {
+    password: {
+      type: 'string',
+      minLength: 12,
+      maxLength: 128,
+      format: 'password',
     },
   },
 };

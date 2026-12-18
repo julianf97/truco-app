@@ -4,12 +4,13 @@ import AppError from '../../src/errors/app-error.js';
 
 const authService = {
   getAuthenticatedUser: jest.fn(),
-  linkGoogleAccount: jest.fn(),
+  setPassword: jest.fn(),
   login: jest.fn(),
   loginWithGoogle: jest.fn(),
   logout: jest.fn(),
   refresh: jest.fn(),
   register: jest.fn(),
+  registerWithGoogle: jest.fn(),
 };
 
 jest.unstable_mockModule(
@@ -39,7 +40,8 @@ beforeEach(() => {
   authService.register.mockResolvedValue(session);
   authService.login.mockResolvedValue(session);
   authService.loginWithGoogle.mockResolvedValue(session);
-  authService.linkGoogleAccount.mockResolvedValue(session.user);
+  authService.registerWithGoogle.mockResolvedValue(session);
+  authService.setPassword.mockResolvedValue(session.user);
   authService.refresh.mockResolvedValue(session);
   authService.logout.mockResolvedValue(undefined);
 });
@@ -117,6 +119,36 @@ describe('authentication HTTP API', () => {
 
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
     expect(authService.login).not.toHaveBeenCalled();
+  });
+
+  test('signs in with an existing Google-linked account', async () => {
+    const response = await request(app)
+      .post('/auth/google/login')
+      .send({ credential: 'google-id-token' })
+      .expect(200);
+
+    expect(authService.loginWithGoogle).toHaveBeenCalledWith('google-id-token');
+    expect(response.body).toEqual(session);
+  });
+
+  test('registers a new account with Google only through the registration endpoint', async () => {
+    const response = await request(app)
+      .post('/auth/google/register')
+      .send({ credential: 'google-id-token' })
+      .expect(201);
+
+    expect(authService.registerWithGoogle).toHaveBeenCalledWith('google-id-token');
+    expect(response.body).toEqual(session);
+  });
+
+  test('rejects a Google login request without a credential', async () => {
+    const response = await request(app)
+      .post('/auth/google/login')
+      .send({})
+      .expect(400);
+
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(authService.loginWithGoogle).not.toHaveBeenCalled();
   });
 
   test('refreshes a session with a valid refresh token body', async () => {

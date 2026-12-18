@@ -29,11 +29,22 @@ export async function loginWithGoogle(request, response, next) {
   }
 }
 
-export async function linkGoogleAccount(request, response, next) {
+export async function registerWithGoogle(request, response, next) {
   try {
-    const user = await authService.linkGoogleAccount(
-      request.auth.userId,
+    const result = await authService.registerWithGoogle(
       request.validatedBody.credential,
+    );
+    return response.status(201).json(result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function setPassword(request, response, next) {
+  try {
+    const user = await authService.setPassword(
+      request.auth.userId,
+      request.validatedBody.password,
     );
     return response.status(200).json({ user });
   } catch (error) {

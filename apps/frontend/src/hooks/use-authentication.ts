@@ -1,7 +1,7 @@
 ﻿import { useCallback, useState } from 'react';
-import { loginUser, loginWithGoogle, logoutUser, registerUser } from '../api/auth-api.js';
+import { loginUser, loginWithGoogle, logoutUser, registerUser, registerWithGoogle as registerWithGoogleRequest, setPassword as setPasswordRequest } from '../api/auth-api.js';
 import { ApiError } from '../api/http-client.js';
-import { clearSession, getRefreshToken, getStoredUser, saveSession } from '../services/session-storage.js';
+import { clearSession, getAccessToken, getRefreshToken, getStoredUser, saveSession, updateStoredUser } from '../services/session-storage.js';
 import type { AuthResponse, LoginCredentials, RegisterCredentials } from '../types/auth.js';
 
 function getFriendlyErrorMessage(error: unknown) {
@@ -9,7 +9,9 @@ function getFriendlyErrorMessage(error: unknown) {
     INVALID_CREDENTIALS: 'El email o la contraseña son incorrectos.',
     GOOGLE_CREDENTIAL_INVALID: 'No se pudo validar tu cuenta de Google. Intentá nuevamente.',
     GOOGLE_EMAIL_UNVERIFIED: 'Tu cuenta de Google debe tener el email verificado.',
-    GOOGLE_ACCOUNT_LINK_REQUIRED: 'Ya existe una cuenta con este email. Iniciá sesión con tu contraseña para vincular Google más adelante.',
+    GOOGLE_ACCOUNT_NOT_FOUND: 'No existe una cuenta vinculada a este Google. Registrate primero.',
+    GOOGLE_ACCOUNT_ALREADY_REGISTERED: 'Esta cuenta de Google ya está registrada. Iniciá sesión.',
+    EMAIL_ALREADY_REGISTERED: 'Ya existe una cuenta registrada con este email. Iniciá sesión.',
   };
 
   if (error instanceof ApiError) {
@@ -49,6 +51,31 @@ export default function useAuthentication() {
   const login = useCallback((credentials: LoginCredentials) => execute(() => loginUser(credentials)), [execute]);
   const register = useCallback((credentials: RegisterCredentials) => execute(() => registerUser(credentials)), [execute]);
   const authenticateWithGoogle = useCallback((credential: string) => execute(() => loginWithGoogle(credential)), [execute]);
+  const registerWithGoogle = useCallback((credential: string) => execute(() => registerWithGoogleRequest(credential)), [execute]);
+
+  const setPassword = useCallback(async (password: string) => {
+    const accessToken = getAccessToken();
+
+    if (!accessToken) {
+      setError('Your session expired. Sign in again.');
+      return false;
+    }
+
+    setIsSubmitting(true);
+    setError('');
+
+    try {
+      const { user: updatedUser } = await setPasswordRequest(accessToken, password);
+      updateStoredUser(updatedUser);
+      setUser(updatedUser);
+      return true;
+    } catch (requestError) {
+      setError(getFriendlyErrorMessage(requestError));
+      return false;
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     const refreshToken = getRefreshToken();
@@ -64,5 +91,5 @@ export default function useAuthentication() {
     }
   }, []);
 
-  return { authenticateWithGoogle, error, isSubmitting, login, logout, register, user };
+  return { authenticateWithGoogle, error, isSubmitting, login, logout, register, registerWithGoogle, setPassword, user };
 }

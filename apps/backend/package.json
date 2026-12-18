@@ -11,11 +11,11 @@
     "test": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand",
     "db:create": "node src/db/scripts/create-database.js",
     "db:schema": "node src/db/scripts/create-schema.js",
-    "db:migrate": "node src/db/scripts/migrate.js",
-    "db:status": "node src/db/scripts/migration-status.js",
-    "db:setup": "npm run db:create && npm run db:schema && npm run db:migrate",
+    "db:setup": "npm run db:create && npm run db:schema && npm run db:sync",
     "test:watch": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --watch",
-    "test:coverage": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand --coverage"
+    "test:coverage": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand --coverage",
+    "db:sync": "node src/db/scripts/sync.js",
+    "db:reset": "node src/db/scripts/reset.js"
   },
   "dependencies": {
     "@truco/game-engine": "^0.1.0",
@@ -30,8 +30,7 @@
     "pg": "^8.23.1",
     "pg-hstore": "^2.3.4",
     "sequelize": "^6.37.8",
-    "swagger-ui-express": "^5.0.1",
-    "umzug": "^3.8.3"
+    "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",

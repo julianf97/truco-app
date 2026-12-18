@@ -15,10 +15,13 @@ import type { AuthMode, LoginCredentials, RegisterCredentials } from '../../type
 
 export default function AuthPage() {
   const [mode, setMode] = useState<AuthMode>(AUTH_MODES.LOGIN);
-  const { authenticateWithGoogle, error, isSubmitting, login, logout, register, user } = useAuthentication();
+  const { authenticateWithGoogle, error, isSubmitting, login, logout, register, registerWithGoogle, setPassword, user } = useAuthentication();
 
   const handleModeChange = useCallback((nextMode: AuthMode) => setMode(nextMode), []);
-  const handleGoogleCredential = useCallback((credential: string) => authenticateWithGoogle(credential), [authenticateWithGoogle]);
+  const handleGoogleCredential = useCallback(
+    (credential: string) => (mode === AUTH_MODES.LOGIN ? authenticateWithGoogle(credential) : registerWithGoogle(credential)),
+    [authenticateWithGoogle, mode, registerWithGoogle],
+  );
   const alternateMode = mode === AUTH_MODES.LOGIN ? AUTH_MODES.REGISTER : AUTH_MODES.LOGIN;
 
   return (
@@ -27,7 +30,7 @@ export default function AuthPage() {
       <div className="relative z-10 flex w-full justify-center">
         <AuthCard>
           <AuthHeader />
-          {user ? <AuthenticatedView user={user} onLogout={logout} /> : (
+          {user ? <AuthenticatedView error={error} isSubmitting={isSubmitting} onLogout={logout} onSetPassword={setPassword} user={user} /> : (
             <div className="mt-3 grid gap-3">
               <AuthTabs activeMode={mode} onChange={handleModeChange} />
               {mode === AUTH_MODES.LOGIN ? (
@@ -42,7 +45,11 @@ export default function AuthPage() {
                 </button>
               </p>
               <AuthDivider />
-              <GoogleAuthButton isSubmitting={isSubmitting} onCredential={handleGoogleCredential} />
+              <GoogleAuthButton
+                isSubmitting={isSubmitting}
+                label={mode === AUTH_MODES.LOGIN ? 'Iniciar sesión con Google' : 'Registrarse con Google'}
+                onCredential={handleGoogleCredential}
+              />
               <AuthFeedback message={error} />
             </div>
           )}

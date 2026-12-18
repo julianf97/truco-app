@@ -1,12 +1,13 @@
 ﻿import { Router } from 'express';
 import {
   getCurrentUser,
-  linkGoogleAccount,
   login,
   loginWithGoogle,
   logout,
   refresh,
   register,
+  registerWithGoogle,
+  setPassword,
 } from '../controllers/auth-controller.js';
 import authenticate from '../middlewares/authenticate.js';
 import handleValidation from '../middlewares/handle-validation.js';
@@ -16,6 +17,7 @@ import {
   logoutValidation,
   refreshValidation,
   registerValidation,
+  setPasswordValidation,
 } from '../validators/auth-validator.js';
 
 const router = Router();
@@ -23,17 +25,23 @@ const router = Router();
 router.post('/register', registerValidation, handleValidation, register);
 router.post('/login', loginValidation, handleValidation, login);
 router.post(
-  '/google',
+  '/google/login',
   googleLoginValidation,
   handleValidation,
   loginWithGoogle,
 );
 router.post(
-  '/google/link',
-  authenticate,
+  '/google/register',
   googleLoginValidation,
   handleValidation,
-  linkGoogleAccount,
+  registerWithGoogle,
+);
+router.post(
+  '/password',
+  authenticate,
+  setPasswordValidation,
+  handleValidation,
+  setPassword,
 );
 router.post('/refresh', refreshValidation, handleValidation, refresh);
 router.post('/logout', logoutValidation, handleValidation, logout);

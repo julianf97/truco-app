@@ -6,6 +6,8 @@ export interface AuthUser {
   email: string;
   role: string;
   enabled: boolean;
+  hasGoogleLogin: boolean;
+  hasPassword: boolean;
   createdAt: string;
   updatedAt: string;
 }

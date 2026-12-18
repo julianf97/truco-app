@@ -12,21 +12,21 @@ export async function findUserByEmailWithPassword(email, options) {
 }
 
 export async function findUserByEmail(email, options) {
-  return User.findOne({
+  return User.unscoped().findOne({
     where: { email },
     ...options,
   });
 }
 
 export async function findUserByGoogleSubject(googleSubject, options) {
-  return User.findOne({
+  return User.unscoped().findOne({
     where: { googleSubject },
     ...options,
   });
 }
 
 export async function findEnabledUserById(id, options) {
-  return User.findOne({
+  return User.unscoped().findOne({
     where: {
       id,
       enabled: true,
@@ -38,6 +38,16 @@ export async function findEnabledUserById(id, options) {
 export async function updateGoogleSubject(id, googleSubject, options) {
   return User.update(
     { googleSubject },
+    {
+      where: { id },
+      ...options,
+    },
+  );
+}
+
+export async function updatePasswordHash(id, passwordHash, options) {
+  return User.update(
+    { passwordHash },
     {
       where: { id },
       ...options,

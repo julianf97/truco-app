@@ -11,7 +11,9 @@ function isAuthUser(value: unknown): value is AuthUser {
   return typeof value === 'object' && value !== null &&
     typeof (value as { id?: unknown }).id === 'number' &&
     typeof (value as { username?: unknown }).username === 'string' &&
-    typeof (value as { email?: unknown }).email === 'string';
+    typeof (value as { email?: unknown }).email === 'string' &&
+    typeof (value as { hasGoogleLogin?: unknown }).hasGoogleLogin === 'boolean' &&
+    typeof (value as { hasPassword?: unknown }).hasPassword === 'boolean';
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -32,6 +34,14 @@ export function getStoredUser(): AuthUser | null {
 
 export function getRefreshToken() {
   return sessionStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN);
+}
+
+export function getAccessToken() {
+  return sessionStorage.getItem(AUTH_STORAGE_KEYS.ACCESS_TOKEN);
+}
+
+export function updateStoredUser(user: AuthUser) {
+  sessionStorage.setItem(AUTH_STORAGE_KEYS.USER, JSON.stringify(user));
 }
 
 export function clearSession() {
