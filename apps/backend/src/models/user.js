@@ -47,6 +47,11 @@ const User = sequelize.define(
       unique: true,
     },
 
+    emailVerifiedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
     role: {
       type: DataTypes.ENUM(...Object.values(USER_ROLES)),
       allowNull: false,

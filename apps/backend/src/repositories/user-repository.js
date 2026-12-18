@@ -55,6 +55,16 @@ export async function updatePasswordHash(id, passwordHash, options) {
   );
 }
 
+export async function verifyUserEmail(id, options) {
+  return User.update(
+    { emailVerifiedAt: new Date() },
+    {
+      where: { id },
+      ...options,
+    },
+  );
+}
+
 export async function updateLastLoginAt(id, options) {
   return User.update(
     { lastLoginAt: new Date() },

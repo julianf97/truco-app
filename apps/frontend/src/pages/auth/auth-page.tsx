@@ -6,6 +6,7 @@ import AuthFeedback from '../../components/auth/auth-feedback.js';
 import AuthHeader from '../../components/auth/auth-header.js';
 import AuthTabs from '../../components/auth/auth-tabs.js';
 import AuthenticatedView from '../../components/auth/authenticated-view.js';
+import EmailVerificationView from '../../components/auth/email-verification-view.js';
 import GoogleAuthButton from '../../components/auth/google-auth-button.js';
 import LoginForm from '../../components/auth/login-form.js';
 import RegisterForm from '../../components/auth/register-form.js';
@@ -15,7 +16,7 @@ import type { AuthMode, LoginCredentials, RegisterCredentials } from '../../type
 
 export default function AuthPage() {
   const [mode, setMode] = useState<AuthMode>(AUTH_MODES.LOGIN);
-  const { authenticateWithGoogle, error, isSubmitting, login, logout, register, registerWithGoogle, setPassword, user } = useAuthentication();
+  const { authenticateWithGoogle, error, isSubmitting, login, logout, register, registerWithGoogle, resendEmailVerificationCode, setPassword, user, verificationEmail, verifyEmail } = useAuthentication();
 
   const handleModeChange = useCallback((nextMode: AuthMode) => setMode(nextMode), []);
   const handleGoogleCredential = useCallback(
@@ -30,7 +31,15 @@ export default function AuthPage() {
       <div className="relative z-10 flex w-full justify-center">
         <AuthCard>
           <AuthHeader />
-          {user ? <AuthenticatedView error={error} isSubmitting={isSubmitting} onLogout={logout} onSetPassword={setPassword} user={user} /> : (
+          {user ? <AuthenticatedView error={error} isSubmitting={isSubmitting} onLogout={logout} onSetPassword={setPassword} user={user} /> : verificationEmail ? (
+            <EmailVerificationView
+              email={verificationEmail}
+              error={error}
+              isSubmitting={isSubmitting}
+              onResend={resendEmailVerificationCode}
+              onSubmit={verifyEmail}
+            />
+          ) : (
             <div className="mt-3 grid gap-3">
               <AuthTabs activeMode={mode} onChange={handleModeChange} />
               {mode === AUTH_MODES.LOGIN ? (

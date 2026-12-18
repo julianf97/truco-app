@@ -93,6 +93,25 @@ export const googleLoginValidation = [
   checkExact([], { locations: ['body'] }),
 ];
 
+export const verifyEmailValidation = [
+  emailValidator,
+  body('code')
+    .exists()
+    .withMessage('Verification code is required.')
+    .bail()
+    .isString()
+    .withMessage('Verification code must be a string.')
+    .bail()
+    .matches(/^\d{6}$/)
+    .withMessage('Verification code must contain exactly 6 digits.'),
+  checkExact([], { locations: ['body'] }),
+];
+
+export const resendEmailVerificationValidation = [
+  emailValidator,
+  checkExact([], { locations: ['body'] }),
+];
+
 export const refreshValidation = [
   refreshTokenValidator,
   checkExact([], { locations: ['body'] }),

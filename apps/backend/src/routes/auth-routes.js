@@ -5,9 +5,11 @@ import {
   loginWithGoogle,
   logout,
   refresh,
+  resendEmailVerificationCode,
   register,
   registerWithGoogle,
   setPassword,
+  verifyEmail,
 } from '../controllers/auth-controller.js';
 import authenticate from '../middlewares/authenticate.js';
 import handleValidation from '../middlewares/handle-validation.js';
@@ -17,7 +19,9 @@ import {
   logoutValidation,
   refreshValidation,
   registerValidation,
+  resendEmailVerificationValidation,
   setPasswordValidation,
+  verifyEmailValidation,
 } from '../validators/auth-validator.js';
 
 const router = Router();
@@ -35,6 +39,18 @@ router.post(
   googleLoginValidation,
   handleValidation,
   registerWithGoogle,
+);
+router.post(
+  '/email-verification/verify',
+  verifyEmailValidation,
+  handleValidation,
+  verifyEmail,
+);
+router.post(
+  '/email-verification/resend',
+  resendEmailVerificationValidation,
+  handleValidation,
+  resendEmailVerificationCode,
 );
 router.post(
   '/password',

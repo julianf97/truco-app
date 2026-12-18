@@ -8,6 +8,7 @@ export interface AuthUser {
   enabled: boolean;
   hasGoogleLogin: boolean;
   hasPassword: boolean;
+  emailVerified: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -18,6 +19,13 @@ export interface AuthResponse {
   refreshToken: string;
   tokenType: string;
 }
+
+export interface EmailVerificationRequiredResponse {
+  verificationRequired: true;
+  email: string;
+}
+
+export type AuthOperationResponse = AuthResponse | EmailVerificationRequiredResponse;
 
 export interface LoginCredentials {
   email: string;

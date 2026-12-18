@@ -11,6 +11,8 @@ const authService = {
   refresh: jest.fn(),
   register: jest.fn(),
   registerWithGoogle: jest.fn(),
+  resendEmailVerificationCode: jest.fn(),
+  verifyEmail: jest.fn(),
 };
 
 jest.unstable_mockModule(
@@ -41,6 +43,8 @@ beforeEach(() => {
   authService.login.mockResolvedValue(session);
   authService.loginWithGoogle.mockResolvedValue(session);
   authService.registerWithGoogle.mockResolvedValue(session);
+  authService.verifyEmail.mockResolvedValue(session);
+  authService.resendEmailVerificationCode.mockResolvedValue(undefined);
   authService.setPassword.mockResolvedValue(session.user);
   authService.refresh.mockResolvedValue(session);
   authService.logout.mockResolvedValue(undefined);

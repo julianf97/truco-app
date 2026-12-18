@@ -1,31 +1,45 @@
-import type { AuthResponse, AuthUser, LoginCredentials, RegisterCredentials } from '../types/auth.js';
+import type { AuthOperationResponse, AuthResponse, AuthUser, LoginCredentials, RegisterCredentials } from '../types/auth.js';
 import { request } from './http-client.js';
 
 export function registerUser(credentials: RegisterCredentials) {
-  return request<AuthResponse>('/auth/register', {
+  return request<AuthOperationResponse>('/auth/register', {
     method: 'POST',
     body: JSON.stringify(credentials),
   });
 }
 
 export function loginUser(credentials: LoginCredentials) {
-  return request<AuthResponse>('/auth/login', {
+  return request<AuthOperationResponse>('/auth/login', {
     method: 'POST',
     body: JSON.stringify(credentials),
   });
 }
 
 export function loginWithGoogle(credential: string) {
-  return request<AuthResponse>('/auth/google/login', {
+  return request<AuthOperationResponse>('/auth/google/login', {
     method: 'POST',
     body: JSON.stringify({ credential }),
   });
 }
 
 export function registerWithGoogle(credential: string) {
-  return request<AuthResponse>('/auth/google/register', {
+  return request<AuthOperationResponse>('/auth/google/register', {
     method: 'POST',
     body: JSON.stringify({ credential }),
+  });
+}
+
+export function verifyEmail(email: string, code: string) {
+  return request<AuthResponse>('/auth/email-verification/verify', {
+    method: 'POST',
+    body: JSON.stringify({ email, code }),
+  });
+}
+
+export function resendEmailVerificationCode(email: string) {
+  return request<void>('/auth/email-verification/resend', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
   });
 }
 

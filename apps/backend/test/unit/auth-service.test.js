@@ -22,6 +22,21 @@ const userRepository = {
   updateGoogleSubject: jest.fn(),
   updateLastLoginAt: jest.fn(),
   updatePasswordHash: jest.fn(),
+  verifyUserEmail: jest.fn(),
+};
+const emailVerificationRepository = {
+  createEmailVerificationCode: jest.fn(),
+  deleteEmailVerificationCodeByUserId: jest.fn(),
+  findEmailVerificationCodeByUserId: jest.fn(),
+  updateEmailVerificationAttempts: jest.fn(),
+};
+const emailService = { sendEmailVerificationCode: jest.fn() };
+const emailVerification = {
+  createVerificationCode: jest.fn(() => '123456'),
+  getVerificationCodeExpiry: jest.fn(() => new Date('2030-01-01T00:00:00.000Z')),
+  hashVerificationCode: jest.fn(() => 'verification-code-hash'),
+  MAX_ATTEMPTS: 5,
+  verificationCodeMatches: jest.fn(),
 };
 const googleIdentity = {
   createGoogleUsername: jest.fn(() => 'google_1234567890abcdef'),
@@ -44,6 +59,12 @@ jest.unstable_mockModule(
   '../../src/repositories/user-repository.js',
   () => userRepository,
 );
+jest.unstable_mockModule(
+  '../../src/repositories/email-verification-code-repository.js',
+  () => emailVerificationRepository,
+);
+jest.unstable_mockModule('../../src/services/email-service.js', () => emailService);
+jest.unstable_mockModule('../../src/utils/email-verification.js', () => emailVerification);
 jest.unstable_mockModule('../../src/utils/auth-tokens.js', () => authTokens);
 jest.unstable_mockModule(
   '../../src/utils/google-identity.js',
@@ -61,6 +82,7 @@ const user = {
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   passwordHash: 'stored-password-hash',
+  emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
 };
 
 beforeEach(() => {
@@ -78,10 +100,11 @@ beforeEach(() => {
   userRepository.findEnabledUserById.mockResolvedValue(user);
   refreshTokenRepository.createRefreshToken.mockResolvedValue({ id: 1 });
   refreshTokenRepository.revokeRefreshToken.mockResolvedValue([1]);
+  emailVerification.verificationCodeMatches.mockReturnValue(true);
 });
 
 describe('auth service', () => {
-  test('registers a user, hashes the password, and creates a hashed refresh token', async () => {
+  test('registers a user and sends an email verification code before issuing tokens', async () => {
     const result = await authService.register({
       username: 'julian_97',
       email: 'julian@example.com',
@@ -97,24 +120,20 @@ describe('auth service', () => {
       },
       { transaction },
     );
-    expect(refreshTokenRepository.createRefreshToken).toHaveBeenCalledWith(
+    expect(emailVerificationRepository.createEmailVerificationCode).toHaveBeenCalledWith(
       {
         userId: 7,
-        tokenHash: 'hash:refresh-token',
+        codeHash: 'verification-code-hash',
         expiresAt: new Date('2030-01-01T00:00:00.000Z'),
       },
       { transaction },
     );
-    expect(result).toMatchObject({
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      tokenType: 'Bearer',
-      user: {
-        id: 7,
-        email: 'julian@example.com',
-      },
+    expect(emailService.sendEmailVerificationCode).toHaveBeenCalledWith({
+      email: 'julian@example.com',
+      code: '123456',
     });
-    expect(result.user).not.toHaveProperty('passwordHash');
+    expect(result).toEqual({ verificationRequired: true, email: 'julian@example.com' });
+    expect(refreshTokenRepository.createRefreshToken).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -254,7 +273,7 @@ describe('auth service', () => {
       },
       { transaction },
     );
-    expect(result.accessToken).toBe('access-token');
+    expect(result).toEqual({ verificationRequired: true, email: 'julian@example.com' });
   });
 
   test('rejects Google registration when that identity already has an account', async () => {
@@ -309,6 +328,7 @@ describe('auth service', () => {
       id: 7,
       hasGoogleLogin: true,
       hasPassword: true,
+      emailVerified: true,
     });
     expect(userRepository.updatePasswordHash).toHaveBeenCalledWith(
       7,
@@ -347,6 +367,7 @@ describe('auth service', () => {
       enabled: true,
       hasGoogleLogin: false,
       hasPassword: true,
+      emailVerified: true,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     });

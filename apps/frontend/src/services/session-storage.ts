@@ -13,7 +13,8 @@ function isAuthUser(value: unknown): value is AuthUser {
     typeof (value as { username?: unknown }).username === 'string' &&
     typeof (value as { email?: unknown }).email === 'string' &&
     typeof (value as { hasGoogleLogin?: unknown }).hasGoogleLogin === 'boolean' &&
-    typeof (value as { hasPassword?: unknown }).hasPassword === 'boolean';
+    typeof (value as { hasPassword?: unknown }).hasPassword === 'boolean' &&
+    typeof (value as { emailVerified?: unknown }).emailVerified === 'boolean';
 }
 
 export function getStoredUser(): AuthUser | null {

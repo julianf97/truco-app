@@ -9,6 +9,7 @@ export default function registerAssociations({
   MatchAction,
   MatchSnapshot,
   RefreshToken,
+  EmailVerificationCode,
 }) {
   User.hasMany(Room, {
     foreignKey: 'ownerId',
@@ -200,6 +201,20 @@ export default function registerAssociations({
   });
 
   RefreshToken.belongsTo(User, {
+    foreignKey: 'userId',
+    as: 'user',
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+  });
+
+  User.hasOne(EmailVerificationCode, {
+    foreignKey: 'userId',
+    as: 'emailVerificationCode',
+    onDelete: 'CASCADE',
+    onUpdate: 'CASCADE',
+  });
+
+  EmailVerificationCode.belongsTo(User, {
     foreignKey: 'userId',
     as: 'user',
     onDelete: 'CASCADE',

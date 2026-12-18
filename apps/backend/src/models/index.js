@@ -9,6 +9,7 @@ import MatchRound from './match-round.js';
 import MatchAction from './match-action.js';
 import MatchSnapshot from './match-snapshot.js';
 import RefreshToken from './refresh-token.js';
+import EmailVerificationCode from './email-verification-code.js';
 
 registerAssociations({
   User,
@@ -21,6 +22,7 @@ registerAssociations({
   MatchAction,
   MatchSnapshot,
   RefreshToken,
+  EmailVerificationCode,
 });
 
 export {
@@ -34,4 +36,5 @@ export {
   MatchAction,
   MatchSnapshot,
   RefreshToken,
+  EmailVerificationCode,
 };

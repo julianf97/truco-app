@@ -230,6 +230,7 @@
           'enabled',
           'hasGoogleLogin',
           'hasPassword',
+          'emailVerified',
           'createdAt',
           'updatedAt',
         ],
@@ -245,6 +246,7 @@
           enabled: { type: 'boolean', example: true },
           hasGoogleLogin: { type: 'boolean', example: true },
           hasPassword: { type: 'boolean', example: false },
+          emailVerified: { type: 'boolean', example: true },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
         },
@@ -394,6 +396,51 @@ openapiDocument.paths['/auth/password'] = {
   },
 };
 
+openapiDocument.paths['/auth/email-verification/verify'] = {
+  post: {
+    tags: ['Authentication'],
+    summary: 'Verify an email address and create an authenticated session',
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/EmailVerificationRequest' },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Verified authenticated session.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/AuthResponse' },
+          },
+        },
+      },
+      400: { $ref: '#/components/responses/ValidationError' },
+    },
+  },
+};
+
+openapiDocument.paths['/auth/email-verification/resend'] = {
+  post: {
+    tags: ['Authentication'],
+    summary: 'Request a new email verification code',
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/EmailAddressRequest' },
+        },
+      },
+    },
+    responses: {
+      204: { description: 'Request accepted.' },
+      400: { $ref: '#/components/responses/ValidationError' },
+    },
+  },
+};
+
 openapiDocument.components.schemas.GoogleCredentialRequest = {
   type: 'object',
   additionalProperties: false,
@@ -403,6 +450,25 @@ openapiDocument.components.schemas.GoogleCredentialRequest = {
       type: 'string',
       description: 'Google Identity Services ID token.',
     },
+  },
+};
+
+openapiDocument.components.schemas.EmailAddressRequest = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['email'],
+  properties: {
+    email: { type: 'string', format: 'email' },
+  },
+};
+
+openapiDocument.components.schemas.EmailVerificationRequest = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['email', 'code'],
+  properties: {
+    email: { type: 'string', format: 'email' },
+    code: { type: 'string', pattern: '^\\d{6}$' },
   },
 };
 

@@ -15,7 +15,22 @@ import {
   updateGoogleSubject,
   updateLastLoginAt,
   updatePasswordHash,
+  verifyUserEmail,
 } from '../repositories/user-repository.js';
+import {
+  createEmailVerificationCode,
+  deleteEmailVerificationCodeByUserId,
+  findEmailVerificationCodeByUserId,
+  updateEmailVerificationAttempts,
+} from '../repositories/email-verification-code-repository.js';
+import { sendEmailVerificationCode } from './email-service.js';
+import {
+  createVerificationCode,
+  getVerificationCodeExpiry,
+  hashVerificationCode,
+  MAX_ATTEMPTS,
+  verificationCodeMatches,
+} from '../utils/email-verification.js';
 import {
   createAccessToken,
   createRefreshTokenValue,
@@ -41,9 +56,14 @@ function toUserResponse(user) {
     enabled: user.enabled,
     hasGoogleLogin: Boolean(user.googleSubject),
     hasPassword: Boolean(user.passwordHash),
+    emailVerified: Boolean(user.emailVerifiedAt),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
+}
+
+function createVerificationRequiredResponse(user) {
+  return { verificationRequired: true, email: user.email };
 }
 
 async function issueTokens(user, transaction) {
@@ -66,6 +86,10 @@ async function issueTokens(user, transaction) {
 }
 
 async function createAuthenticatedResponse(user, transaction) {
+  if (!user.emailVerifiedAt) {
+    return createVerificationRequiredResponse(user);
+  }
+
   await updateLastLoginAt(user.id, { transaction });
   const tokens = await issueTokens(user, transaction);
 
@@ -75,26 +99,33 @@ async function createAuthenticatedResponse(user, transaction) {
   };
 }
 
-export async function register({ username, email, password }) {
-  const { bcryptSaltRounds } = getJwtConfig();
-  const passwordHash = await bcrypt.hash(password, bcryptSaltRounds);
+async function createAndSendVerificationCode(user) {
+  const code = createVerificationCode();
 
-  return sequelize.transaction(async (transaction) => {
-    const user = await createUser(
+  await sequelize.transaction(async (transaction) => {
+    await deleteEmailVerificationCodeByUserId(user.id, { transaction });
+    await createEmailVerificationCode(
       {
-        username,
-        email,
-        passwordHash,
+        userId: user.id,
+        codeHash: hashVerificationCode(code),
+        expiresAt: getVerificationCodeExpiry(),
       },
       { transaction },
     );
-    const tokens = await issueTokens(user, transaction);
-
-    return {
-      user: toUserResponse(user),
-      ...tokens,
-    };
   });
+
+  await sendEmailVerificationCode({ email: user.email, code });
+}
+
+export async function register({ username, email, password }) {
+  const { bcryptSaltRounds } = getJwtConfig();
+  const passwordHash = await bcrypt.hash(password, bcryptSaltRounds);
+  const user = await sequelize.transaction((transaction) =>
+    createUser({ username, email, passwordHash }, { transaction }),
+  );
+
+  await createAndSendVerificationCode(user);
+  return createVerificationRequiredResponse(user);
 }
 
 export async function login({ email, password }) {
@@ -114,7 +145,7 @@ export async function login({ email, password }) {
     );
   }
 
-  return sequelize.transaction(async (transaction) =>
+  return sequelize.transaction((transaction) =>
     createAuthenticatedResponse(user, transaction),
   );
 }
@@ -163,8 +194,7 @@ export async function loginWithGoogle(credential) {
 
 export async function registerWithGoogle(credential) {
   const googleIdentity = await verifyGoogleCredential(credential);
-
-  return sequelize.transaction(async (transaction) => {
+  const user = await sequelize.transaction(async (transaction) => {
     const googleUser = await findUserByGoogleSubject(googleIdentity.subject, {
       transaction,
       lock: transaction.LOCK.UPDATE,
@@ -191,7 +221,7 @@ export async function registerWithGoogle(credential) {
       );
     }
 
-    const user = await createUser(
+    return createUser(
       {
         username: createGoogleUsername(googleIdentity.subject),
         email: googleIdentity.email,
@@ -200,9 +230,74 @@ export async function registerWithGoogle(credential) {
       },
       { transaction },
     );
+  });
+
+  await createAndSendVerificationCode(user);
+  return createVerificationRequiredResponse(user);
+}
+
+export async function verifyEmail({ email, code }) {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  return sequelize.transaction(async (transaction) => {
+    const user = await findUserByEmail(normalizedEmail, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    const verificationCode = user
+      ? await findEmailVerificationCodeByUserId(user.id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      })
+      : null;
+
+    if (!user || !verificationCode) {
+      throw new AppError(
+        'The verification code is invalid.',
+        400,
+        AUTH_ERROR_CODES.EMAIL_VERIFICATION_INVALID,
+      );
+    }
+
+    if (verificationCode.expiresAt <= new Date()) {
+      await deleteEmailVerificationCodeByUserId(user.id, { transaction });
+      throw new AppError(
+        'The verification code has expired.',
+        400,
+        AUTH_ERROR_CODES.EMAIL_VERIFICATION_EXPIRED,
+      );
+    }
+
+    if (!verificationCodeMatches(code, verificationCode.codeHash)) {
+      const attempts = verificationCode.attempts + 1;
+
+      if (attempts >= MAX_ATTEMPTS) {
+        await deleteEmailVerificationCodeByUserId(user.id, { transaction });
+      } else {
+        await updateEmailVerificationAttempts(verificationCode.id, attempts, { transaction });
+      }
+
+      throw new AppError(
+        'The verification code is invalid.',
+        400,
+        AUTH_ERROR_CODES.EMAIL_VERIFICATION_INVALID,
+      );
+    }
+
+    await verifyUserEmail(user.id, { transaction });
+    await deleteEmailVerificationCodeByUserId(user.id, { transaction });
+    user.emailVerifiedAt = new Date();
 
     return createAuthenticatedResponse(user, transaction);
   });
+}
+
+export async function resendEmailVerificationCode(email) {
+  const user = await findUserByEmail(email.trim().toLowerCase());
+
+  if (user && !user.emailVerifiedAt) {
+    await createAndSendVerificationCode(user);
+  }
 }
 
 export async function setPassword(userId, password) {
