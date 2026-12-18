@@ -1,4 +1,4 @@
-import * as authService from '../services/auth-service.js';
+﻿import * as authService from '../services/auth-service.js';
 
 export async function register(request, response, next) {
   try {
@@ -13,6 +13,29 @@ export async function login(request, response, next) {
   try {
     const result = await authService.login(request.validatedBody);
     return response.status(200).json(result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function loginWithGoogle(request, response, next) {
+  try {
+    const result = await authService.loginWithGoogle(
+      request.validatedBody.credential,
+    );
+    return response.status(200).json(result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function linkGoogleAccount(request, response, next) {
+  try {
+    const user = await authService.linkGoogleAccount(
+      request.auth.userId,
+      request.validatedBody.credential,
+    );
+    return response.status(200).json({ user });
   } catch (error) {
     return next(error);
   }

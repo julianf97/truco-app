@@ -4,7 +4,9 @@ import AppError from '../../src/errors/app-error.js';
 
 const authService = {
   getAuthenticatedUser: jest.fn(),
+  linkGoogleAccount: jest.fn(),
   login: jest.fn(),
+  loginWithGoogle: jest.fn(),
   logout: jest.fn(),
   refresh: jest.fn(),
   register: jest.fn(),
@@ -36,6 +38,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   authService.register.mockResolvedValue(session);
   authService.login.mockResolvedValue(session);
+  authService.loginWithGoogle.mockResolvedValue(session);
+  authService.linkGoogleAccount.mockResolvedValue(session.user);
   authService.refresh.mockResolvedValue(session);
   authService.logout.mockResolvedValue(undefined);
 });

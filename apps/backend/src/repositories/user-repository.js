@@ -1,4 +1,4 @@
-import { User } from '../models/index.js';
+﻿import { User } from '../models/index.js';
 
 export async function createUser(values, options) {
   return User.create(values, options);
@@ -11,6 +11,20 @@ export async function findUserByEmailWithPassword(email, options) {
   });
 }
 
+export async function findUserByEmail(email, options) {
+  return User.findOne({
+    where: { email },
+    ...options,
+  });
+}
+
+export async function findUserByGoogleSubject(googleSubject, options) {
+  return User.findOne({
+    where: { googleSubject },
+    ...options,
+  });
+}
+
 export async function findEnabledUserById(id, options) {
   return User.findOne({
     where: {
@@ -19,6 +33,16 @@ export async function findEnabledUserById(id, options) {
     },
     ...options,
   });
+}
+
+export async function updateGoogleSubject(id, googleSubject, options) {
+  return User.update(
+    { googleSubject },
+    {
+      where: { id },
+      ...options,
+    },
+  );
 }
 
 export async function updateLastLoginAt(id, options) {

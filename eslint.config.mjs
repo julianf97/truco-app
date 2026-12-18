@@ -12,6 +12,12 @@ export default tseslint.config(
       globals: globals.node,
     },
   },
+  {
+    files: ['apps/frontend/**/*.{js,jsx}'],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
   js.configs.recommended,
   tseslint.configs.recommended,
   prettier,

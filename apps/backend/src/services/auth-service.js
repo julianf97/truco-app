@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt';
+﻿import bcrypt from 'bcrypt';
 import { sequelize } from '../db/index.js';
 import AppError from '../errors/app-error.js';
 import {
@@ -9,7 +9,10 @@ import {
 import {
   createUser,
   findEnabledUserById,
+  findUserByEmail,
   findUserByEmailWithPassword,
+  findUserByGoogleSubject,
+  updateGoogleSubject,
   updateLastLoginAt,
 } from '../repositories/user-repository.js';
 import {
@@ -18,6 +21,10 @@ import {
   getRefreshTokenExpiry,
   hashRefreshToken,
 } from '../utils/auth-tokens.js';
+import {
+  createGoogleUsername,
+  verifyGoogleCredential,
+} from '../utils/google-identity.js';
 import { getJwtConfig } from '../config/jwt.js';
 import {
   AUTH_ERROR_CODES,
@@ -36,6 +43,14 @@ function toUserResponse(user) {
   };
 }
 
+function createGoogleLinkRequiredError() {
+  return new AppError(
+    'An account with this email already exists. Sign in with your password and link Google from your account settings.',
+    409,
+    'GOOGLE_ACCOUNT_LINK_REQUIRED',
+  );
+}
+
 async function issueTokens(user, transaction) {
   const refreshToken = createRefreshTokenValue();
 
@@ -52,6 +67,16 @@ async function issueTokens(user, transaction) {
     accessToken: createAccessToken(user),
     refreshToken,
     tokenType: AUTH_TOKEN_TYPES.BEARER,
+  };
+}
+
+async function createAuthenticatedResponse(user, transaction) {
+  await updateLastLoginAt(user.id, { transaction });
+  const tokens = await issueTokens(user, transaction);
+
+  return {
+    user: toUserResponse(user),
+    ...tokens,
   };
 }
 
@@ -84,6 +109,7 @@ export async function login({ email, password }) {
   if (
     !user ||
     !user.enabled ||
+    !user.passwordHash ||
     !(await bcrypt.compare(password, user.passwordHash))
   ) {
     throw new AppError(
@@ -93,14 +119,91 @@ export async function login({ email, password }) {
     );
   }
 
-  return sequelize.transaction(async (transaction) => {
-    await updateLastLoginAt(user.id, { transaction });
-    const tokens = await issueTokens(user, transaction);
+  return sequelize.transaction(async (transaction) =>
+    createAuthenticatedResponse(user, transaction),
+  );
+}
 
-    return {
-      user: toUserResponse(user),
-      ...tokens,
-    };
+export async function loginWithGoogle(credential) {
+  const googleIdentity = await verifyGoogleCredential(credential);
+
+  return sequelize.transaction(async (transaction) => {
+    let user = await findUserByGoogleSubject(googleIdentity.subject, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!user) {
+      const existingUser = await findUserByEmail(googleIdentity.email, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (existingUser) {
+        throw createGoogleLinkRequiredError();
+      }
+
+      user = await createUser(
+        {
+          username: createGoogleUsername(googleIdentity.subject),
+          email: googleIdentity.email,
+          passwordHash: null,
+          googleSubject: googleIdentity.subject,
+        },
+        { transaction },
+      );
+    }
+
+    if (!user.enabled) {
+      throw new AppError(
+        'The authenticated user is unavailable.',
+        401,
+        AUTH_ERROR_CODES.USER_UNAVAILABLE,
+      );
+    }
+
+    return createAuthenticatedResponse(user, transaction);
+  });
+}
+
+export async function linkGoogleAccount(userId, credential) {
+  const googleIdentity = await verifyGoogleCredential(credential);
+
+  return sequelize.transaction(async (transaction) => {
+    const [currentUser, linkedUser] = await Promise.all([
+      findEnabledUserById(userId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      }),
+      findUserByGoogleSubject(googleIdentity.subject, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      }),
+    ]);
+
+    if (!currentUser) {
+      throw new AppError(
+        'The authenticated user is unavailable.',
+        401,
+        AUTH_ERROR_CODES.USER_UNAVAILABLE,
+      );
+    }
+
+    if (linkedUser && linkedUser.id !== currentUser.id) {
+      throw new AppError(
+        'This Google account is already linked to another user.',
+        409,
+        'GOOGLE_ACCOUNT_ALREADY_LINKED',
+      );
+    }
+
+    if (!linkedUser) {
+      await updateGoogleSubject(currentUser.id, googleIdentity.subject, {
+        transaction,
+      });
+    }
+
+    return toUserResponse(currentUser);
   });
 }
 

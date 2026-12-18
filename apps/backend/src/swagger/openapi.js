@@ -301,4 +301,79 @@
   },
 };
 
+openapiDocument.paths['/auth/google'] = {
+  post: {
+    tags: ['Authentication'],
+    summary: 'Sign in with a Google ID token',
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/GoogleCredentialRequest' },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Authenticated session for a Google account.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/AuthResponse' },
+          },
+        },
+      },
+      400: { $ref: '#/components/responses/ValidationError' },
+      401: { $ref: '#/components/responses/AuthenticationError' },
+      409: { $ref: '#/components/responses/ConflictError' },
+    },
+  },
+};
+
+openapiDocument.paths['/auth/google/link'] = {
+  post: {
+    tags: ['Authentication'],
+    summary: 'Link Google to the authenticated password account',
+    security: [{ bearerAuth: [] }],
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/GoogleCredentialRequest' },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Google identity linked to the current user.',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['user'],
+              properties: {
+                user: { $ref: '#/components/schemas/User' },
+              },
+            },
+          },
+        },
+      },
+      400: { $ref: '#/components/responses/ValidationError' },
+      401: { $ref: '#/components/responses/AuthenticationError' },
+      409: { $ref: '#/components/responses/ConflictError' },
+    },
+  },
+};
+
+openapiDocument.components.schemas.GoogleCredentialRequest = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['credential'],
+  properties: {
+    credential: {
+      type: 'string',
+      description: 'Google Identity Services ID token.',
+    },
+  },
+};
+
 export default openapiDocument;

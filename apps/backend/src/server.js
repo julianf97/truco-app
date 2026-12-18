@@ -1,8 +1,29 @@
 import './db/config.js';
 import { app } from './app.js';
+import { sequelize } from './db/index.js';
 
 const port = process.env.PORT ?? 3000;
 
-app.listen(port, () => {
-  console.log(`Backend listening on http://localhost:${port}`);
-});
+async function startServer() {
+  try {
+    await sequelize.authenticate();
+
+    console.log('Database connected successfully');
+
+    await sequelize.sync({
+      alter: process.env.DB_SYNC_ALTER === 'true',
+      force: false,
+    });
+
+    console.log('Database synchronized successfully');
+
+    app.listen(port, () => {
+      console.log(`Backend listening on http://localhost:${port}`);
+    });
+  } catch (error) {
+    console.error('Error starting server:', error.message);
+    process.exit(1);
+  }
+}
+
+startServer();

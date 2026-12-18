@@ -1,4 +1,4 @@
-import { DataTypes } from 'sequelize';
+﻿import { DataTypes } from 'sequelize';
 import { USER_ROLES } from '../constants/constants.js';
 import { sequelize } from '../db/index.js';
 
@@ -38,10 +38,13 @@ const User = sequelize.define(
 
     passwordHash: {
       type: DataTypes.STRING(255),
-      allowNull: false,
-      validate: {
-        notEmpty: true,
-      },
+      allowNull: true,
+    },
+
+    googleSubject: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+      unique: true,
     },
 
     role: {

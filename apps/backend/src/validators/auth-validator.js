@@ -1,4 +1,4 @@
-import { body, checkExact } from 'express-validator';
+﻿import { body, checkExact } from 'express-validator';
 
 const USERNAME_MINIMUM_LENGTH = 3;
 const USERNAME_MAXIMUM_LENGTH = 255;
@@ -42,6 +42,18 @@ const refreshTokenValidator = body('refreshToken')
   .withMessage('Refresh token is required.')
   .hide();
 
+const googleCredentialValidator = body('credential')
+  .exists()
+  .withMessage('Google credential is required.')
+  .bail()
+  .isString()
+  .withMessage('Google credential must be a string.')
+  .bail()
+  .trim()
+  .notEmpty()
+  .withMessage('Google credential is required.')
+  .hide();
+
 export const registerValidation = [
   body('username')
     .exists()
@@ -68,6 +80,11 @@ export const registerValidation = [
 export const loginValidation = [
   emailValidator,
   passwordValidator,
+  checkExact([], { locations: ['body'] }),
+];
+
+export const googleLoginValidation = [
+  googleCredentialValidator,
   checkExact([], { locations: ['body'] }),
 ];
 
