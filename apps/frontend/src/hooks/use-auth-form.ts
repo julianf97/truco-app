@@ -13,7 +13,7 @@ function validate(values: AuthFormValues, mode: AuthMode): FormErrors {
   const errors: FormErrors = {};
 
   if (mode === AUTH_MODES.REGISTER && !/^[a-zA-Z0-9_]{3,255}$/.test(values.username)) {
-    errors.username = 'Usá al menos 3 caracteres: letras, números o guion bajo.';
+    errors.username = 'Mínimo 3 caracteres: letras, números o _.';
   }
 
   if (!/^\S+@\S+\.\S+$/.test(values.email)) {
@@ -21,7 +21,7 @@ function validate(values: AuthFormValues, mode: AuthMode): FormErrors {
   }
 
   if (values.password.length < 12) {
-    errors.password = 'La contraseña debe tener al menos 12 caracteres.';
+    errors.password = 'Mínimo 12 caracteres.';
   }
 
   if (mode === AUTH_MODES.REGISTER && values.password !== values.confirmPassword) {
