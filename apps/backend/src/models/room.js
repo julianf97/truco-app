@@ -121,7 +121,7 @@ const Room = sequelize.define(
           !this.passwordHash
         ) {
           throw new Error(
-            'Las salas privadas requieren una contrase�a cifrada.',
+            'Las salas privadas requieren una contrase?a cifrada.',
           );
         }
       },

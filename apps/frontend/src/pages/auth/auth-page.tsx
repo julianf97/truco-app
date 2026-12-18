@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import AuthBackground from '../../components/auth/auth-background.js';
 import AuthCard from '../../components/auth/auth-card.js';
 import AuthDivider from '../../components/auth/auth-divider.js';
@@ -12,9 +12,11 @@ import LoginForm from '../../components/auth/login-form.js';
 import RegisterForm from '../../components/auth/register-form.js';
 import { AUTH_MODES } from '../../constants/auth.js';
 import useAuthentication from '../../hooks/use-authentication.js';
-import type { AuthMode, LoginCredentials, RegisterCredentials } from '../../types/auth.js';
+import type { AuthMode, AuthUser, LoginCredentials, RegisterCredentials } from '../../types/auth.js';
 
-export default function AuthPage() {
+interface AuthPageProps { onAuthenticated?: (user: AuthUser) => void; }
+
+export default function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(AUTH_MODES.LOGIN);
   const { authenticateWithGoogle, error, isSubmitting, login, logout, register, registerWithGoogle, resendEmailVerificationCode, setPassword, user, verificationEmail, verifyEmail } = useAuthentication();
 
@@ -24,6 +26,7 @@ export default function AuthPage() {
     [authenticateWithGoogle, mode, registerWithGoogle],
   );
   const alternateMode = mode === AUTH_MODES.LOGIN ? AUTH_MODES.REGISTER : AUTH_MODES.LOGIN;
+  useEffect(() => { if (user && onAuthenticated) onAuthenticated(user); }, [onAuthenticated, user]);
 
   return (
     <main className="relative isolate flex min-h-dvh items-center justify-center overflow-x-hidden overflow-y-auto bg-background px-4 py-8 font-sans md:h-dvh md:overflow-hidden md:px-8 lg:px-12" aria-label="Autenticación de Truco Online">
@@ -31,7 +34,7 @@ export default function AuthPage() {
       <div className="relative z-10 flex w-full justify-center">
         <AuthCard>
           <AuthHeader />
-          {user ? <AuthenticatedView error={error} isSubmitting={isSubmitting} onLogout={logout} onSetPassword={setPassword} user={user} /> : verificationEmail ? (
+          {user && !onAuthenticated ? <AuthenticatedView error={error} isSubmitting={isSubmitting} onLogout={logout} onSetPassword={setPassword} user={user} /> : verificationEmail ? (
             <EmailVerificationView
               email={verificationEmail}
               error={error}
@@ -67,4 +70,3 @@ export default function AuthPage() {
     </main>
   );
 }
-

@@ -37,7 +37,7 @@ El navegador entrega un ID token, el frontend lo envia a `POST /auth/google` y e
 ### Flujos soportados
 
 - Registro con formulario -> inicio con Google: al verificar un ID token de Google con el mismo email, la identidad Google queda vinculada al usuario existente.
-- Registro con Google -> inicio con formulario: luego del primer inicio con Google, el usuario autenticado crea su primera contraseña desde la pantalla de sesion. A partir de ahi puede usar email y contraseña.
+- Registro con Google -> inicio con formulario: luego del primer inicio con Google, el usuario autenticado crea su primera contraseÃ±a desde la pantalla de sesion. A partir de ahi puede usar email y contraseÃ±a.
 
 Google `sub`, no el email, es la identidad persistida. El enlace automatico ocurre solo despues de validar un ID token cuyo email fue marcado como verificado por Google.
 
@@ -45,10 +45,10 @@ Google `sub`, no el email, es la identidad persistida. El enlace automatico ocur
 
 | Metodo | Ruta | Proposito |
 | --- | --- | --- |
-| `POST` | `/auth/register` | Crea una cuenta con email y contraseña. |
-| `POST` | `/auth/login` | Inicia sesion con email y contraseña. |
+| `POST` | `/auth/register` | Crea una cuenta con email y contraseÃ±a. |
+| `POST` | `/auth/login` | Inicia sesion con email y contraseÃ±a. |
 | `POST` | `/auth/google` | Inicia sesion o registra/vincula mediante un Google ID token. |
-| `POST` | `/auth/password` | Define la primera contraseña de una cuenta creada con Google. Requiere Bearer token. |
+| `POST` | `/auth/password` | Define la primera contraseÃ±a de una cuenta creada con Google. Requiere Bearer token. |
 | `POST` | `/auth/refresh` | Rota el refresh token. |
 | `POST` | `/auth/logout` | Revoca el refresh token. |
 | `GET` | `/auth/me` | Devuelve el usuario autenticado. |
