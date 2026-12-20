@@ -13,7 +13,7 @@ async function startServer() {
 
     await sequelize.sync({
       alter: process.env.DB_SYNC_ALTER === 'true',
-      force: true,
+      force: false,
     });
 
     console.log('Database synchronized successfully');
