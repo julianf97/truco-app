@@ -14,6 +14,7 @@ import {
   User,
 } from '../models/index.js';
 import { sequelize } from '../db/index.js';
+import { enqueueMatchCommand } from '../utils/match-command-queue.js';
 import { Op } from 'sequelize';
 
 const runtimes = new Map();
@@ -425,82 +426,102 @@ export async function executeAction(
   userId,
   { clientActionId, expectedVersion, action },
 ) {
-  const existing = await MatchAction.findOne({
-    where: { matchId, clientActionId },
-  });
-  if (existing) return privateState(matchId, userId);
+  return enqueueMatchCommand(matchId, async () => {
+    await sequelize.transaction(async (transaction) => {
+      const match = await Match.findByPk(matchId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!match) throw notFound('Match');
 
-  const [match, matchPlayer] = await Promise.all([
-    Match.findByPk(matchId, { attributes: ['id', 'stateVersion'] }),
-    MatchPlayer.findOne({ where: { matchId, userId } }),
-  ]);
-  if (!match) throw notFound('Match');
-  if (!matchPlayer) throw forbidden();
-  if (match.stateVersion !== expectedVersion) {
-    throw stateVersionConflict(expectedVersion, match.stateVersion);
-  }
+      const matchPlayer = await MatchPlayer.findOne({
+        where: { matchId, userId },
+        transaction,
+      });
+      if (!matchPlayer) throw forbidden();
 
-  const engine = getRuntime(matchId);
-  const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
-  try {
-    engine.execute(serverAction);
-  } catch (error) {
-    throw new AppError(
-      error instanceof Error ? error.message : 'The game action is invalid.',
-      400,
-      'INVALID_GAME_ACTION',
-    );
-  }
-  engine.drainEvents();
-  await sequelize.transaction(async (transaction) => {
-    const match = await Match.findByPk(matchId, {
-      transaction,
-      lock: transaction.LOCK.UPDATE,
+      const existing = await MatchAction.findOne({
+        where: { matchId, clientActionId },
+        transaction,
+      });
+      if (existing) {
+        if (
+          existing.matchPlayerId !== matchPlayer.id ||
+          existing.actionType !== action.type ||
+          !sameState(existing.payload, action)
+        ) {
+          throw conflict(
+            'The client action id is already assigned to another action.',
+          );
+        }
+
+        return;
+      }
+
+      if (match.stateVersion !== expectedVersion) {
+        throw stateVersionConflict(expectedVersion, match.stateVersion);
+      }
+
+      const engine = getRuntime(matchId);
+      const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
+      try {
+        engine.execute(serverAction);
+      } catch (error) {
+        throw new AppError(
+          error instanceof Error ? error.message : 'The game action is invalid.',
+          400,
+          'INVALID_GAME_ACTION',
+        );
+      }
+      engine.drainEvents();
+
+      const sequenceNumber =
+        ((await MatchAction.max('sequenceNumber', {
+          where: { matchId },
+          transaction,
+        })) ?? 0) + 1;
+      const nextStateVersion = match.stateVersion + 1;
+      const { state } = await synchronizeProjection(match, engine, transaction);
+      const round =
+        (await MatchRound.findOne({
+          where: { matchId, status: 'playing' },
+          order: [['roundNumber', 'DESC']],
+          transaction,
+        })) ??
+        (await MatchRound.findOne({
+          where: { matchId },
+          order: [['roundNumber', 'DESC']],
+          transaction,
+        }));
+      if (!round) throw new Error('The match has no persisted round.');
+
+      await MatchAction.create(
+        {
+          matchId,
+          matchRoundId: round.id,
+          matchPlayerId: matchPlayer.id,
+          actionType: action.type,
+          payload: action,
+          sequenceNumber,
+          clientActionId,
+        },
+        { transaction },
+      );
+      await MatchSnapshot.create(
+        {
+          matchId,
+          version: nextStateVersion,
+          engineVersion: '0.1.0',
+          sequenceNumber,
+          state,
+        },
+        { transaction },
+      );
+      await match.update({ stateVersion: nextStateVersion }, { transaction });
     });
-    if (!match) throw notFound('Match');
-    const sequenceNumber =
-      ((await MatchAction.max('sequenceNumber', {
-        where: { matchId },
-        transaction,
-      })) ?? 0) + 1;
-    const nextStateVersion = match.stateVersion + 1;
-    const { state } = await synchronizeProjection(match, engine, transaction);
-    const round =
-      (await MatchRound.findOne({
-        where: { matchId, status: 'playing' },
-        order: [['roundNumber', 'DESC']],
-        transaction,
-      })) ??
-      (await MatchRound.findOne({
-        where: { matchId },
-        order: [['roundNumber', 'DESC']],
-        transaction,
-      }));
-    await MatchAction.create(
-      {
-        matchId,
-        matchRoundId: round.id,
-        matchPlayerId: matchPlayer.id,
-        actionType: action.type,
-        payload: action,
-        sequenceNumber,
-        clientActionId,
-      },
-      { transaction },
-    );
-    await MatchSnapshot.create(
-      {
-        matchId,
-        version: nextStateVersion,
-        engineVersion: '0.1.0',
-        sequenceNumber,
-        state,
-      },
-      { transaction },
-    );
-    await match.update({ stateVersion: nextStateVersion }, { transaction });
+
+    return privateState(matchId, userId);
   });
-  return privateState(matchId, userId);
 }
 
 export async function getRoom(roomId) {
