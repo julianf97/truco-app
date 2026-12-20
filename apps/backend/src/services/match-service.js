@@ -175,7 +175,12 @@ async function recoverUniqueClientAction(
   });
 }
 
-async function rebuildRuntime(matchId, transaction, persistedMatch = null) {
+async function rebuildRuntime(
+  matchId,
+  transaction,
+  persistedMatch = null,
+  actionRoundNumbers = null,
+) {
   const match =
     persistedMatch ?? (await Match.findByPk(matchId, { transaction }));
   if (!match) throw notFound('Match');
@@ -224,6 +229,12 @@ async function rebuildRuntime(matchId, transaction, persistedMatch = null) {
         `The persisted action #${actionRecord.sequenceNumber} is invalid.`,
       );
     }
+    if (actionRoundNumbers) {
+      actionRoundNumbers.set(
+        actionRecord.id,
+        engine.getActiveRoundNumberForPlayer(player.enginePlayerId),
+      );
+    }
     engine.execute({
       ...actionRecord.payload,
       playerId: player.enginePlayerId,
@@ -237,6 +248,23 @@ async function rebuildRuntime(matchId, transaction, persistedMatch = null) {
     );
   }
   return engine;
+}
+
+async function synchronizePersistedActionRounds(
+  actionRoundNumbers,
+  roundsByNumber,
+  transaction,
+) {
+  for (const [actionId, roundNumber] of actionRoundNumbers) {
+    const round = roundsByNumber.get(roundNumber);
+    if (!round) {
+      throw new Error('A persisted action cannot resolve its historical round.');
+    }
+    await MatchAction.update(
+      { matchRoundId: round.id },
+      { where: { id: actionId }, transaction },
+    );
+  }
 }
 
 export async function restoreActiveMatchRuntimes() {
@@ -263,6 +291,7 @@ export async function restoreActiveMatchRuntimes() {
 
 async function synchronizeProjection(match, engine, transaction) {
   const state = engine.getPublicState();
+  const roundStates = engine.getRoundStates();
   const players = await MatchPlayer.findAll({
     where: { matchId: match.id },
     transaction,
@@ -281,7 +310,9 @@ async function synchronizeProjection(match, engine, transaction) {
     await teamByEngineId
       .get(score.teamId)
       ?.update({ score: score.score }, { transaction });
-  for (const [index, round] of state.rounds.entries()) {
+  const roundsByNumber = new Map();
+  for (const [index, round] of roundStates.entries()) {
+    const roundNumber = index + 1;
     const values = {
       mode: round.mode,
       status: round.status,
@@ -295,10 +326,25 @@ async function synchronizeProjection(match, engine, transaction) {
     };
     if (!values.manoPlayerId || !values.dealerPlayerId)
       throw new Error('Match projection cannot resolve a player.');
-    await MatchRound.upsert(
-      { matchId: match.id, roundNumber: index + 1, ...values },
-      { transaction },
-    );
+    const existingRound = await MatchRound.findOne({
+      where: { matchId: match.id, roundNumber },
+      transaction,
+    });
+    const now = new Date();
+    const timestamps = {
+      startedAt: existingRound?.startedAt ?? now,
+      finishedAt:
+        round.status === 'finished'
+          ? (existingRound?.finishedAt ?? now)
+          : null,
+    };
+    const persistedRound = existingRound
+      ? await existingRound.update({ ...values, ...timestamps }, { transaction })
+      : await MatchRound.create(
+          { matchId: match.id, roundNumber, ...values, ...timestamps },
+          { transaction },
+        );
+    roundsByNumber.set(roundNumber, persistedRound);
   }
   const winner = state.winnerTeamId
     ? teamByEngineId.get(state.winnerTeamId)
@@ -313,7 +359,7 @@ async function synchronizeProjection(match, engine, transaction) {
     },
     { transaction },
   );
-  return { state, playerByEngineId };
+  return { state, playerByEngineId, roundsByNumber };
 }
 
 async function privateState(matchId, userId) {
@@ -541,8 +587,17 @@ export async function executeAction(
 
         // The candidate is rebuilt from the last committed action log while the
         // match row is locked. The shared cache is untouched until commit.
-        const engine = await rebuildRuntime(matchId, transaction, match);
+        const actionRoundNumbers = new Map();
+        const engine = await rebuildRuntime(
+          matchId,
+          transaction,
+          match,
+          actionRoundNumbers,
+        );
         const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
+        const activeRoundNumber = engine.getActiveRoundNumberForPlayer(
+          matchPlayer.enginePlayerId,
+        );
         try {
           engine.execute(serverAction);
         } catch (error) {
@@ -562,22 +617,17 @@ export async function executeAction(
             transaction,
           })) ?? 0) + 1;
         const nextStateVersion = match.stateVersion + 1;
-        const { state } = await synchronizeProjection(
+        const { state, roundsByNumber } = await synchronizeProjection(
           match,
           engine,
           transaction,
         );
-        const round =
-          (await MatchRound.findOne({
-            where: { matchId, status: 'playing' },
-            order: [['roundNumber', 'DESC']],
-            transaction,
-          })) ??
-          (await MatchRound.findOne({
-            where: { matchId },
-            order: [['roundNumber', 'DESC']],
-            transaction,
-          }));
+        await synchronizePersistedActionRounds(
+          actionRoundNumbers,
+          roundsByNumber,
+          transaction,
+        );
+        const round = roundsByNumber.get(activeRoundNumber);
         if (!round) throw new Error('The match has no persisted round.');
 
         await MatchAction.create(

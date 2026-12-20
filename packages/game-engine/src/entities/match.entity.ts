@@ -551,8 +551,27 @@ export class Match {
         ? FlorRules.calculate(originalHand)
         : null,
       availableActions: this.getAvailableActions(playerId),
-      roundHistory: this.rounds.map((round) => this.toRoundState(round)),
+      roundHistory: this.getRoundStates(),
     };
+  }
+
+  /** Returns the complete round history as serializable state. */
+  public getRoundStates(): readonly RoundState[] {
+    return this.rounds.map((round) => this.toRoundState(round));
+  }
+
+  /** Returns the stable history position of the active round for a player. */
+  public getActiveRoundNumberForPlayer(playerId: string): number {
+    const round = this.getActiveRoundForPlayer(playerId);
+    const roundIndex = this.rounds.indexOf(round);
+
+    if (roundIndex < 0)
+      throw new GameEngineError(
+        'INVALID_MATCH_STATE',
+        'The active round is missing from the match history',
+      );
+
+    return roundIndex + 1;
   }
 
   // Proyecta una ronda a un DTO público sin referencias mutables a las entidades internas.

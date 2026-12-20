@@ -22,6 +22,12 @@ const MatchAction = {
       ? null
       : Math.max(...fixture.actions.map((action) => action.sequenceNumber)),
   ),
+  update: jest.fn(async (values, { where: { id } }) => {
+    const action = fixture.actions.find((item) => item.id === id);
+    if (action) Object.assign(action, values);
+
+    return [action ? 1 : 0];
+  }),
 };
 const MatchPlayer = {
   findAll: jest.fn(async () => fixture.matchPlayers),
@@ -32,8 +38,18 @@ const MatchPlayer = {
   ),
 };
 const MatchRound = {
-  findOne: jest.fn(async () => fixture.round),
-  upsert: jest.fn(async () => fixture.round),
+  create: jest.fn(async (values) => {
+    const round = {
+      id: values.roundNumber,
+      ...values,
+      update: jest.fn(async (updates) => Object.assign(round, updates)),
+    };
+    fixture.rounds.set(values.roundNumber, round);
+    return round;
+  }),
+  findOne: jest.fn(async ({ where: { roundNumber } }) =>
+    fixture.rounds.get(roundNumber),
+  ),
 };
 const MatchSnapshot = {
   create: jest.fn(async (values) => {
@@ -165,7 +181,7 @@ function createFixture({ persisted = false } = {}) {
       { engineTeamId: 'team:1', update: jest.fn() },
       { engineTeamId: 'team:2', update: jest.fn() },
     ],
-    round: { id: 1 },
+    rounds: new Map(),
     actions: persisted
       ? [
           {
