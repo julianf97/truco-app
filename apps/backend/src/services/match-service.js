@@ -6,6 +6,7 @@ import AppError from '../errors/app-error.js';
 import {
   Match,
   MatchAction,
+  MatchEvent,
   MatchPlayer,
   MatchRound,
   MatchSnapshot,
@@ -57,7 +58,7 @@ function createSeededRandom(seed) {
   };
 }
 
-function createEngine(match, room, roomPlayers) {
+function createEngine(match, room, roomPlayers, { retainInitialEvents = false } = {}) {
   if (!Number.isInteger(match.engineSeed))
     throw new Error('This match has no deterministic engine seed.');
   const teamOne = new Team('team:1', 'Equipo 1');
@@ -76,7 +77,7 @@ function createEngine(match, room, roomPlayers) {
     random: createSeededRandom(match.engineSeed),
   });
   engine.start();
-  engine.drainEvents();
+  if (!retainInitialEvents) engine.drainEvents();
   return engine;
 }
 
@@ -265,6 +266,34 @@ async function synchronizePersistedActionRounds(
       { where: { id: actionId }, transaction },
     );
   }
+}
+
+async function persistDomainEvents({
+  matchId,
+  matchActionId = null,
+  stateVersion,
+  events,
+  transaction,
+}) {
+  if (events.length === 0) return;
+
+  const lastSequenceNumber =
+    (await MatchEvent.max('sequenceNumber', {
+      where: { matchId },
+      transaction,
+    })) ?? 0;
+
+  await MatchEvent.bulkCreate(
+    events.map((event, index) => ({
+      matchId,
+      matchActionId,
+      eventType: event.type,
+      payload: event,
+      sequenceNumber: lastSequenceNumber + index + 1,
+      stateVersion,
+    })),
+    { transaction },
+  );
 }
 
 export async function restoreActiveMatchRuntimes() {
@@ -523,7 +552,10 @@ export async function startRoom(roomId, ownerId) {
         ),
       ),
     );
-    const engine = createEngine(match, room, players);
+    const engine = createEngine(match, room, players, {
+      retainInitialEvents: true,
+    });
+    const initialEvents = engine.drainEvents();
     const { state } = await synchronizeProjection(match, engine, transaction);
     await MatchSnapshot.create(
       {
@@ -535,6 +567,12 @@ export async function startRoom(roomId, ownerId) {
       },
       { transaction },
     );
+    await persistDomainEvents({
+      matchId: match.id,
+      stateVersion: match.stateVersion,
+      events: initialEvents,
+      transaction,
+    });
     await room.update({ status: ROOM_STATUSES.PLAYING }, { transaction });
     return {
       matchId: match.id,
@@ -609,7 +647,7 @@ export async function executeAction(
             'INVALID_GAME_ACTION',
           );
         }
-        engine.drainEvents();
+        const domainEvents = engine.drainEvents();
 
         const sequenceNumber =
           ((await MatchAction.max('sequenceNumber', {
@@ -630,7 +668,7 @@ export async function executeAction(
         const round = roundsByNumber.get(activeRoundNumber);
         if (!round) throw new Error('The match has no persisted round.');
 
-        await MatchAction.create(
+        const persistedAction = await MatchAction.create(
           {
             matchId,
             matchRoundId: round.id,
@@ -642,6 +680,13 @@ export async function executeAction(
           },
           { transaction },
         );
+        await persistDomainEvents({
+          matchId,
+          matchActionId: persistedAction.id,
+          stateVersion: nextStateVersion,
+          events: domainEvents,
+          transaction,
+        });
         await MatchSnapshot.create(
           {
             matchId,

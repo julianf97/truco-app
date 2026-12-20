@@ -7,6 +7,7 @@ export default function registerAssociations({
   MatchPlayer,
   MatchRound,
   MatchAction,
+  MatchEvent,
   MatchSnapshot,
   RefreshToken,
   EmailVerificationCode,
@@ -175,6 +176,34 @@ export default function registerAssociations({
   MatchAction.belongsTo(MatchPlayer, {
     foreignKey: 'matchPlayerId',
     as: 'player',
+    onDelete: 'RESTRICT',
+    onUpdate: 'CASCADE',
+  });
+
+  Match.hasMany(MatchEvent, {
+    foreignKey: 'matchId',
+    as: 'events',
+    onDelete: 'RESTRICT',
+    onUpdate: 'CASCADE',
+  });
+
+  MatchEvent.belongsTo(Match, {
+    foreignKey: 'matchId',
+    as: 'match',
+    onDelete: 'RESTRICT',
+    onUpdate: 'CASCADE',
+  });
+
+  MatchAction.hasMany(MatchEvent, {
+    foreignKey: 'matchActionId',
+    as: 'events',
+    onDelete: 'RESTRICT',
+    onUpdate: 'CASCADE',
+  });
+
+  MatchEvent.belongsTo(MatchAction, {
+    foreignKey: 'matchActionId',
+    as: 'action',
     onDelete: 'RESTRICT',
     onUpdate: 'CASCADE',
   });

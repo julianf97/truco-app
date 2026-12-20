@@ -5,13 +5,23 @@ let fixture;
 
 const Match = {
   findByPk: jest.fn(async () => fixture.match),
+  create: jest.fn(async (values) => {
+    const match = {
+      id: 1,
+      ...values,
+      update: jest.fn(async (updates) => Object.assign(match, updates)),
+    };
+    fixture.match = match;
+    return match;
+  }),
 };
 const MatchAction = {
   create: jest.fn(async (values) => {
     if (fixture.createAction) return fixture.createAction(values);
 
-    fixture.actions.push(values);
-    return values;
+    const action = { id: fixture.actions.length + 1, ...values };
+    fixture.actions.push(action);
+    return action;
   }),
   findAll: jest.fn(async () => fixture.actions),
   findOne: jest.fn(async ({ where: { clientActionId } }) =>
@@ -29,7 +39,23 @@ const MatchAction = {
     return [action ? 1 : 0];
   }),
 };
+const MatchEvent = {
+  bulkCreate: jest.fn(async (values) => {
+    fixture.events.push(...values);
+    return values;
+  }),
+  max: jest.fn(async () =>
+    fixture.events.length === 0
+      ? null
+      : Math.max(...fixture.events.map((event) => event.sequenceNumber)),
+  ),
+};
 const MatchPlayer = {
+  create: jest.fn(async (values) => {
+    const player = { id: fixture.matchPlayers.length + 1, ...values };
+    fixture.matchPlayers.push(player);
+    return player;
+  }),
   findAll: jest.fn(async () => fixture.matchPlayers),
   findOne: jest.fn(async ({ where: { matchId, userId } }) =>
     fixture.matchPlayers.find(
@@ -62,6 +88,15 @@ const MatchSnapshot = {
   })),
 };
 const MatchTeam = {
+  create: jest.fn(async (values) => {
+    const team = {
+      id: fixture.matchTeams.length + 1,
+      ...values,
+      update: jest.fn(async () => team),
+    };
+    fixture.matchTeams.push(team);
+    return team;
+  }),
   findAll: jest.fn(async () => fixture.matchTeams),
 };
 const Room = {
@@ -79,6 +114,7 @@ const sequelize = {
 jest.unstable_mockModule('../../src/models/index.js', () => ({
   Match,
   MatchAction,
+  MatchEvent,
   MatchPlayer,
   MatchRound,
   MatchSnapshot,
@@ -89,7 +125,9 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
 }));
 jest.unstable_mockModule('../../src/db/index.js', () => ({ sequelize }));
 
-const { executeAction } = await import('../../src/services/match-service.js');
+const { executeAction, startRoom } = await import(
+  '../../src/services/match-service.js'
+);
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -195,6 +233,7 @@ function createFixture({ persisted = false } = {}) {
       : [],
     snapshot: persisted ? { state: engine.getPublicState() } : null,
     snapshots: [],
+    events: [],
     publicStateAfterAction: engine.getPublicState(),
     expectedState: engine.getPrivateState(playerId),
     request: {
@@ -238,6 +277,7 @@ describe('match action idempotency', () => {
     });
     expect(MatchAction.create).not.toHaveBeenCalled();
     expect(MatchSnapshot.create).not.toHaveBeenCalled();
+    expect(MatchEvent.bulkCreate).not.toHaveBeenCalled();
     expect(fixture.match.update).not.toHaveBeenCalled();
     expect(MatchAction.max).not.toHaveBeenCalled();
   });
@@ -281,6 +321,7 @@ describe('match action idempotency', () => {
 
       expect(MatchAction.create).not.toHaveBeenCalled();
       expect(MatchSnapshot.create).not.toHaveBeenCalled();
+      expect(MatchEvent.bulkCreate).not.toHaveBeenCalled();
       expect(fixture.match.update).not.toHaveBeenCalled();
       expect(fixture.actions).toHaveLength(1);
       expect(fixture.match.stateVersion).toBe(2);
@@ -298,6 +339,7 @@ describe('match action idempotency', () => {
     expect(retryResponse).toEqual(firstResponse);
     expect(MatchAction.create).toHaveBeenCalledTimes(1);
     expect(MatchSnapshot.create).toHaveBeenCalledTimes(1);
+    expect(MatchEvent.bulkCreate).toHaveBeenCalledTimes(1);
     expect(stateVersionUpdates()).toHaveLength(1);
     expect(fixture.actions).toHaveLength(1);
     expect(fixture.actions[0]).toMatchObject({
@@ -308,6 +350,16 @@ describe('match action idempotency', () => {
       expect.objectContaining({ version: 2, sequenceNumber: 1 }),
     ]);
     expect(fixture.match.stateVersion).toBe(2);
+    expect(fixture.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          matchId: 1,
+          matchActionId: 1,
+          sequenceNumber: 1,
+          stateVersion: 2,
+        }),
+      ]),
+    );
   });
 
   test('allows only one of two concurrent commands that reuse an id incompatibly', async () => {
@@ -332,6 +384,7 @@ describe('match action idempotency', () => {
     });
     expect(MatchAction.create).toHaveBeenCalledTimes(1);
     expect(MatchSnapshot.create).toHaveBeenCalledTimes(1);
+    expect(MatchEvent.bulkCreate).toHaveBeenCalledTimes(1);
     expect(fixture.actions).toHaveLength(1);
     expect(fixture.match.stateVersion).toBe(2);
   });
@@ -355,9 +408,66 @@ describe('match action idempotency', () => {
 
     expect(MatchAction.create).toHaveBeenCalledTimes(1);
     expect(MatchSnapshot.create).not.toHaveBeenCalled();
+    expect(MatchEvent.bulkCreate).not.toHaveBeenCalled();
     expect(stateVersionUpdates()).toHaveLength(0);
     expect(fixture.actions).toHaveLength(1);
     expect(fixture.match.stateVersion).toBe(2);
     expect(sequelize.transaction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('match domain event persistence', () => {
+  test('persists match-start events with an ordered outbox sequence', async () => {
+    fixture = {
+      room: {
+        id: 1,
+        ownerId: 1,
+        status: 'waiting',
+        maxPlayers: 2,
+        targetScore: 15,
+        florEnabled: false,
+        puntaYHachaEnabled: false,
+        update: jest.fn(async (values) => Object.assign(fixture.room, values)),
+      },
+      roomPlayers: [
+        {
+          userId: 1,
+          teamNumber: 1,
+          seatPosition: 1,
+          user: { id: 1, username: 'Uno' },
+        },
+        {
+          userId: 2,
+          teamNumber: 2,
+          seatPosition: 2,
+          user: { id: 2, username: 'Dos' },
+        },
+      ],
+      match: null,
+      matchPlayers: [],
+      matchTeams: [],
+      actions: [],
+      rounds: new Map(),
+      snapshot: null,
+      snapshots: [],
+      events: [],
+    };
+
+    await startRoom(1, 1);
+
+    expect(fixture.events).toEqual([
+      expect.objectContaining({
+        eventType: 'MATCH_STARTED',
+        sequenceNumber: 1,
+        stateVersion: 1,
+        matchActionId: null,
+      }),
+      expect.objectContaining({
+        eventType: 'ROUND_STARTED',
+        sequenceNumber: 2,
+        stateVersion: 1,
+        matchActionId: null,
+      }),
+    ]);
   });
 });

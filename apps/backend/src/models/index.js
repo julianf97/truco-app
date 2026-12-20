@@ -7,6 +7,7 @@ import MatchTeam from './match-team.js';
 import MatchPlayer from './match-player.js';
 import MatchRound from './match-round.js';
 import MatchAction from './match-action.js';
+import MatchEvent from './match-event.js';
 import MatchSnapshot from './match-snapshot.js';
 import RefreshToken from './refresh-token.js';
 import EmailVerificationCode from './email-verification-code.js';
@@ -20,6 +21,7 @@ registerAssociations({
   MatchPlayer,
   MatchRound,
   MatchAction,
+  MatchEvent,
   MatchSnapshot,
   RefreshToken,
   EmailVerificationCode,
@@ -34,6 +36,7 @@ export {
   MatchPlayer,
   MatchRound,
   MatchAction,
+  MatchEvent,
   MatchSnapshot,
   RefreshToken,
   EmailVerificationCode,

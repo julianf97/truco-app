@@ -29,6 +29,17 @@ const MatchAction = {
     return [action ? 1 : 0];
   }),
 };
+const MatchEvent = {
+  bulkCreate: jest.fn(async (values) => {
+    fixture.events.push(...values);
+    return values;
+  }),
+  max: jest.fn(async () =>
+    fixture.events.length === 0
+      ? null
+      : Math.max(...fixture.events.map((event) => event.sequenceNumber)),
+  ),
+};
 const MatchPlayer = {
   findAll: jest.fn(async () => fixture.matchPlayers),
   findOne: jest.fn(async ({ where: { matchId, userId } }) =>
@@ -101,6 +112,7 @@ const sequelize = {
 jest.unstable_mockModule('../../src/models/index.js', () => ({
   Match,
   MatchAction,
+  MatchEvent,
   MatchPlayer,
   MatchRound,
   MatchSnapshot,
@@ -214,6 +226,7 @@ function createFixture() {
     nextRoundId: 1,
     snapshot: null,
     snapshots: [],
+    events: [],
     commands: [
       {
         userId: firstFold.userId,
@@ -264,6 +277,28 @@ describe('match round history persistence', () => {
       expect.objectContaining({ version: 2, sequenceNumber: 1 }),
       expect.objectContaining({ version: 3, sequenceNumber: 2 }),
     ]);
+    expect(fixture.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          eventType: 'PLAYER_FOLDED',
+          matchActionId: 1,
+          stateVersion: 2,
+        }),
+        expect.objectContaining({
+          eventType: 'ROUND_FINISHED',
+          matchActionId: 1,
+          stateVersion: 2,
+        }),
+        expect.objectContaining({
+          eventType: 'PLAYER_FOLDED',
+          matchActionId: 2,
+          stateVersion: 3,
+        }),
+      ]),
+    );
+    expect(fixture.events.map((event) => event.sequenceNumber)).toEqual(
+      [...fixture.events.keys()].map((index) => index + 1),
+    );
   });
 });
 
