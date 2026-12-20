@@ -209,6 +209,20 @@ function buildRecoveryCases() {
   return cases;
 }
 
+function normalizeJsonb(value) {
+  if (Array.isArray(value)) return value.map(normalizeJsonb);
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, normalizeJsonb(value[key])]),
+    );
+  }
+
+  return value;
+}
+
 function setFixture(recoveryCase) {
   fixture = {
     match: {
@@ -248,7 +262,7 @@ function setFixture(recoveryCase) {
       sequenceNumber: index + 1,
     })),
     snapshot: {
-      state: recoveryCase.expectedPublicState,
+      state: normalizeJsonb(recoveryCase.expectedPublicState),
     },
   };
 }

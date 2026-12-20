@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { Match as EngineMatch, Player, Team } from '@truco/game-engine';
 import { MATCH_STATUSES, ROOM_STATUSES } from '../constants/constants.js';
 import AppError from '../errors/app-error.js';
@@ -89,7 +90,7 @@ function getRuntime(matchId) {
 }
 
 function sameState(first, second) {
-  return JSON.stringify(first) === JSON.stringify(second);
+  return isDeepStrictEqual(first, second);
 }
 
 async function rebuildRuntime(matchId, transaction, persistedMatch = null) {
