@@ -1,4 +1,4 @@
-import type { CardValue } from "../types/card-value.type.js";
+import type { CardValue } from '../types/card-value.type.js';
 
 /* 
 
@@ -16,8 +16,8 @@ Porque no queremos que se puedan agregar, eliminar o modificar los valores del a
 */
 
 export const CARD_VALUES: readonly CardValue[] = [
-    1,2,3,4,5,6,7,10,11,12
-]
+  1, 2, 3, 4, 5, 6, 7, 10, 11, 12,
+];
 
 export const DECK_SIZE = 40;
 

@@ -1,15 +1,49 @@
 import { Router } from 'express';
-import { createRoom, executeAction, getMatchState, getRoom, joinRoom, startRoom } from '../controllers/match-controller.js';
+import {
+  createRoom,
+  listRooms,
+  executeAction,
+  getMatchState,
+  getRoom,
+  joinRoom,
+  startRoom,
+} from '../controllers/match-controller.js';
 import authenticate from '../middlewares/authenticate.js';
 import handleValidation from '../middlewares/handle-validation.js';
-import { createRoomValidation, executeActionValidation, matchIdValidation, roomIdValidation } from '../validators/match-validator.js';
+import {
+  createRoomValidation,
+  executeActionValidation,
+  matchIdValidation,
+  roomIdValidation,
+} from '../validators/match-validator.js';
 
 const router = Router();
 router.use(authenticate);
+router.get('/rooms', listRooms);
 router.post('/rooms', createRoomValidation, handleValidation, createRoom);
 router.get('/rooms/:roomId', roomIdValidation, handleValidation, getRoom);
-router.post('/rooms/:roomId/join', roomIdValidation, handleValidation, joinRoom);
-router.post('/rooms/:roomId/start', roomIdValidation, handleValidation, startRoom);
-router.get('/matches/:matchId', matchIdValidation, handleValidation, getMatchState);
-router.post('/matches/:matchId/actions', executeActionValidation, handleValidation, executeAction);
+router.post(
+  '/rooms/:roomId/join',
+  roomIdValidation,
+  handleValidation,
+  joinRoom,
+);
+router.post(
+  '/rooms/:roomId/start',
+  roomIdValidation,
+  handleValidation,
+  startRoom,
+);
+router.get(
+  '/matches/:matchId',
+  matchIdValidation,
+  handleValidation,
+  getMatchState,
+);
+router.post(
+  '/matches/:matchId/actions',
+  executeActionValidation,
+  handleValidation,
+  executeAction,
+);
 export default router;

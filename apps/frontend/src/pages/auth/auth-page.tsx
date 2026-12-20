@@ -12,29 +12,69 @@ import LoginForm from '../../components/auth/login-form.js';
 import RegisterForm from '../../components/auth/register-form.js';
 import { AUTH_MODES } from '../../constants/auth.js';
 import useAuthentication from '../../hooks/use-authentication.js';
-import type { AuthMode, AuthUser, LoginCredentials, RegisterCredentials } from '../../types/auth.js';
+import type {
+  AuthMode,
+  AuthUser,
+  LoginCredentials,
+  RegisterCredentials,
+} from '../../types/auth.js';
 
-interface AuthPageProps { onAuthenticated?: (user: AuthUser) => void; }
+interface AuthPageProps {
+  onAuthenticated?: (user: AuthUser) => void;
+}
 
 export default function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(AUTH_MODES.LOGIN);
-  const { authenticateWithGoogle, error, isSubmitting, login, logout, register, registerWithGoogle, resendEmailVerificationCode, setPassword, user, verificationEmail, verifyEmail } = useAuthentication();
+  const {
+    authenticateWithGoogle,
+    error,
+    isSubmitting,
+    login,
+    logout,
+    register,
+    registerWithGoogle,
+    resendEmailVerificationCode,
+    setPassword,
+    user,
+    verificationEmail,
+    verifyEmail,
+  } = useAuthentication();
 
-  const handleModeChange = useCallback((nextMode: AuthMode) => setMode(nextMode), []);
+  const handleModeChange = useCallback(
+    (nextMode: AuthMode) => setMode(nextMode),
+    [],
+  );
   const handleGoogleCredential = useCallback(
-    (credential: string) => (mode === AUTH_MODES.LOGIN ? authenticateWithGoogle(credential) : registerWithGoogle(credential)),
+    (credential: string) =>
+      mode === AUTH_MODES.LOGIN
+        ? authenticateWithGoogle(credential)
+        : registerWithGoogle(credential),
     [authenticateWithGoogle, mode, registerWithGoogle],
   );
-  const alternateMode = mode === AUTH_MODES.LOGIN ? AUTH_MODES.REGISTER : AUTH_MODES.LOGIN;
-  useEffect(() => { if (user && onAuthenticated) onAuthenticated(user); }, [onAuthenticated, user]);
+  const alternateMode =
+    mode === AUTH_MODES.LOGIN ? AUTH_MODES.REGISTER : AUTH_MODES.LOGIN;
+  useEffect(() => {
+    if (user && onAuthenticated) onAuthenticated(user);
+  }, [onAuthenticated, user]);
 
   return (
-    <main className="relative isolate flex min-h-dvh items-center justify-center overflow-x-hidden overflow-y-auto bg-background px-4 py-8 font-sans md:h-dvh md:overflow-hidden md:px-8 lg:px-12" aria-label="Autenticación de Truco Online">
+    <main
+      className="relative isolate flex min-h-dvh items-center justify-center overflow-x-hidden overflow-y-auto bg-background px-4 py-8 font-sans md:h-dvh md:overflow-hidden md:px-8 lg:px-12"
+      aria-label="Autenticación de Truco Online"
+    >
       <AuthBackground />
       <div className="relative z-10 flex w-full justify-center">
         <AuthCard>
           <AuthHeader />
-          {user && !onAuthenticated ? <AuthenticatedView error={error} isSubmitting={isSubmitting} onLogout={logout} onSetPassword={setPassword} user={user} /> : verificationEmail ? (
+          {user && !onAuthenticated ? (
+            <AuthenticatedView
+              error={error}
+              isSubmitting={isSubmitting}
+              onLogout={logout}
+              onSetPassword={setPassword}
+              user={user}
+            />
+          ) : verificationEmail ? (
             <EmailVerificationView
               email={verificationEmail}
               error={error}
@@ -46,20 +86,40 @@ export default function AuthPage({ onAuthenticated }: AuthPageProps) {
             <div className="mt-3 grid gap-3">
               <AuthTabs activeMode={mode} onChange={handleModeChange} />
               {mode === AUTH_MODES.LOGIN ? (
-                <LoginForm isSubmitting={isSubmitting} onSubmit={(credentials: LoginCredentials) => login(credentials)} />
+                <LoginForm
+                  isSubmitting={isSubmitting}
+                  onSubmit={(credentials: LoginCredentials) =>
+                    login(credentials)
+                  }
+                />
               ) : (
-                <RegisterForm isSubmitting={isSubmitting} onSubmit={(credentials: RegisterCredentials) => register(credentials)} />
+                <RegisterForm
+                  isSubmitting={isSubmitting}
+                  onSubmit={(credentials: RegisterCredentials) =>
+                    register(credentials)
+                  }
+                />
               )}
               <p className="text-center text-sm text-text">
-                {mode === AUTH_MODES.LOGIN ? '¿No tenés cuenta?' : '¿Ya tenés cuenta?'}{' '}
-                <button className="rounded-sm border-0 bg-transparent p-0 font-bold text-primary transition hover:text-primary-hover focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary" type="button" onClick={() => handleModeChange(alternateMode)}>
+                {mode === AUTH_MODES.LOGIN
+                  ? '¿No tenés cuenta?'
+                  : '¿Ya tenés cuenta?'}{' '}
+                <button
+                  className="rounded-sm border-0 bg-transparent p-0 font-bold text-primary transition hover:text-primary-hover focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  type="button"
+                  onClick={() => handleModeChange(alternateMode)}
+                >
                   {mode === AUTH_MODES.LOGIN ? 'Registrate' : 'Iniciá sesión'}
                 </button>
               </p>
               <AuthDivider />
               <GoogleAuthButton
                 isSubmitting={isSubmitting}
-                label={mode === AUTH_MODES.LOGIN ? 'Iniciar sesión con Google' : 'Registrarse con Google'}
+                label={
+                  mode === AUTH_MODES.LOGIN
+                    ? 'Iniciar sesión con Google'
+                    : 'Registrarse con Google'
+                }
                 onCredential={handleGoogleCredential}
               />
               <AuthFeedback message={error} />

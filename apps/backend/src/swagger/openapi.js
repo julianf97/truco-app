@@ -321,7 +321,8 @@ openapiDocument.paths['/auth/google/login'] = {
     },
     responses: {
       200: {
-        description: 'Authenticated session for an existing Google-linked account.',
+        description:
+          'Authenticated session for an existing Google-linked account.',
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/AuthResponse' },

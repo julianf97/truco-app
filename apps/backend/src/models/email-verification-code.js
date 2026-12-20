@@ -11,7 +11,10 @@ const EmailVerificationCode = sequelize.define(
     attempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   },
   {
-    schema: process.env.DB_USE_TEST_SCHEMA === 'true' ? process.env.DB_TEST_SCHEMA : process.env.DB_SCHEMA,
+    schema:
+      process.env.DB_USE_TEST_SCHEMA === 'true'
+        ? process.env.DB_TEST_SCHEMA
+        : process.env.DB_SCHEMA,
     tableName: 'email_verification_codes',
     timestamps: true,
   },

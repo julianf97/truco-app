@@ -5,7 +5,11 @@ interface AuthTabsProps {
 
 export default function AuthTabs({ activeMode, onChange }: AuthTabsProps) {
   return (
-    <div className="relative grid grid-cols-2 overflow-hidden rounded-[11px] border border-border bg-stone-100 p-0.5" role="tablist" aria-label="Acceso a la cuenta">
+    <div
+      className="relative grid grid-cols-2 overflow-hidden rounded-[11px] border border-border bg-stone-100 p-0.5"
+      role="tablist"
+      aria-label="Acceso a la cuenta"
+    >
       <span
         aria-hidden="true"
         className={`pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[9px] bg-linear-to-b from-[#00513F] to-[#003B2D] shadow-[0_2px_4px_rgba(0,0,0,0.18)] motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-in-out ${activeMode === 'register' ? 'translate-x-full' : 'translate-x-0'}`}

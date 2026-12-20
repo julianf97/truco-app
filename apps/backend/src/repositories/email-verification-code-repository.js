@@ -13,5 +13,8 @@ export function deleteEmailVerificationCodeByUserId(userId, options) {
 }
 
 export function updateEmailVerificationAttempts(id, attempts, options) {
-  return EmailVerificationCode.update({ attempts }, { where: { id }, ...options });
+  return EmailVerificationCode.update(
+    { attempts },
+    { where: { id }, ...options },
+  );
 }

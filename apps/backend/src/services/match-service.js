@@ -1,141 +1,487 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { Match as EngineMatch, Player, Team } from '@truco/game-engine';
 import { MATCH_STATUSES, ROOM_STATUSES } from '../constants/constants.js';
 import AppError from '../errors/app-error.js';
-import { Match, MatchAction, MatchPlayer, MatchRound, MatchSnapshot, MatchTeam, Room, RoomPlayer, User } from '../models/index.js';
+import {
+  Match,
+  MatchAction,
+  MatchPlayer,
+  MatchRound,
+  MatchSnapshot,
+  MatchTeam,
+  Room,
+  RoomPlayer,
+  User,
+} from '../models/index.js';
 import { sequelize } from '../db/index.js';
+import { Op } from 'sequelize';
 
 const runtimes = new Map();
+const unavailableRuntimes = new Map();
 const enginePlayerId = (userId) => `user:${userId}`;
 const engineMatchId = (matchId) => `match:${matchId}`;
 
-function notFound(resource) { return new AppError(`${resource} was not found.`, 404, 'RESOURCE_NOT_FOUND'); }
-function forbidden() { return new AppError('You are not allowed to access this resource.', 403, 'FORBIDDEN'); }
-function conflict(message) { return new AppError(message, 409, 'MATCH_CONFLICT'); }
+function notFound(resource) {
+  return new AppError(`${resource} was not found.`, 404, 'RESOURCE_NOT_FOUND');
+}
+function forbidden() {
+  return new AppError(
+    'You are not allowed to access this resource.',
+    403,
+    'FORBIDDEN',
+  );
+}
+function conflict(message) {
+  return new AppError(message, 409, 'MATCH_CONFLICT');
+}
 
-function createEngine(matchId, room, roomPlayers) {
+function createSeededRandom(seed) {
+  let state = seed >>> 0;
+  if (state === 0) state = 1;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createEngine(match, room, roomPlayers) {
+  if (!Number.isInteger(match.engineSeed))
+    throw new Error('This match has no deterministic engine seed.');
   const teamOne = new Team('team:1', 'Equipo 1');
   const teamTwo = new Team('team:2', 'Equipo 2');
   for (const participation of roomPlayers) {
-    const player = new Player(enginePlayerId(participation.userId), participation.user.username);
+    const player = new Player(
+      enginePlayerId(participation.userId),
+      participation.user.username,
+    );
     (participation.teamNumber === 1 ? teamOne : teamTwo).addPlayer(player);
   }
-  const engine = new EngineMatch(engineMatchId(matchId), teamOne, teamTwo, {
+  const engine = new EngineMatch(engineMatchId(match.id), teamOne, teamTwo, {
     targetScore: room.targetScore,
     florEnabled: room.florEnabled,
     puntaYHachaEnabled: room.puntaYHachaEnabled,
+    random: createSeededRandom(match.engineSeed),
   });
   engine.start();
   engine.drainEvents();
   return engine;
 }
 
+function getRuntime(matchId) {
+  const engine = runtimes.get(matchId);
+  if (engine) return engine;
+  const reason =
+    unavailableRuntimes.get(matchId) ??
+    'El motor de la partida no está disponible. Reiniciá el servidor e intentá nuevamente.';
+  throw new AppError(reason, 409, 'MATCH_RUNTIME_UNAVAILABLE');
+}
+
+function sameState(first, second) {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
+
+async function rebuildRuntime(matchId) {
+  const match = await Match.findByPk(matchId);
+  if (!match) throw notFound('Match');
+  if (!Number.isInteger(match.engineSeed)) {
+    throw new Error(
+      'Esta partida fue creada antes de activar la recuperación exacta. Creá una mesa nueva.',
+    );
+  }
+
+  const room = await Room.findByPk(match.roomId);
+  if (!room) throw new Error('La mesa original de esta partida ya no existe.');
+  const roomPlayers = await RoomPlayer.findAll({
+    where: { roomId: room.id },
+    include: [{ model: User, as: 'user', attributes: ['id', 'username'] }],
+    order: [['seatPosition', 'ASC']],
+  });
+  if (roomPlayers.length !== match.playerCount)
+    throw new Error('Los jugadores persistidos no coinciden con esta partida.');
+
+  const engine = createEngine(match, room, roomPlayers);
+  const [actions, matchPlayers, snapshot] = await Promise.all([
+    MatchAction.findAll({
+      where: { matchId },
+      order: [['sequenceNumber', 'ASC']],
+    }),
+    MatchPlayer.findAll({ where: { matchId } }),
+    MatchSnapshot.scope('withState').findOne({
+      where: { matchId },
+      order: [['sequenceNumber', 'DESC']],
+    }),
+  ]);
+  const playersById = new Map(
+    matchPlayers.map((player) => [player.id, player]),
+  );
+  for (const actionRecord of actions) {
+    const player = playersById.get(actionRecord.matchPlayerId);
+    if (
+      !player ||
+      !actionRecord.payload ||
+      typeof actionRecord.payload !== 'object'
+    ) {
+      throw new Error(
+        `The persisted action #${actionRecord.sequenceNumber} is invalid.`,
+      );
+    }
+    engine.execute({
+      ...actionRecord.payload,
+      playerId: player.enginePlayerId,
+    });
+    engine.drainEvents();
+  }
+
+  if (snapshot && !sameState(snapshot.state, engine.getPublicState())) {
+    throw new Error(
+      'El estado recuperado no coincide con el último snapshot persistido.',
+    );
+  }
+  return engine;
+}
+
+export async function restoreActiveMatchRuntimes() {
+  const matches = await Match.findAll({
+    where: { status: MATCH_STATUSES.IN_PROGRESS },
+    attributes: ['id'],
+  });
+  for (const match of matches) {
+    try {
+      const engine = await rebuildRuntime(match.id);
+      runtimes.set(match.id, engine);
+      unavailableRuntimes.delete(match.id);
+      console.info(`Recovered match runtime ${match.id}.`);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'No se pudo recuperar la partida.';
+      unavailableRuntimes.set(match.id, message);
+      console.error(`Could not recover match runtime ${match.id}:`, message);
+    }
+  }
+}
+
 async function synchronizeProjection(match, engine, transaction) {
   const state = engine.getPublicState();
-  const players = await MatchPlayer.findAll({ where: { matchId: match.id }, transaction });
-  const playerByEngineId = new Map(players.map((player) => [player.enginePlayerId, player]));
-  const teams = await MatchTeam.findAll({ where: { matchId: match.id }, transaction });
-  const teamByEngineId = new Map(teams.map((team) => [team.engineTeamId, team]));
-  for (const score of state.scores) await teamByEngineId.get(score.teamId)?.update({ score: score.score }, { transaction });
+  const players = await MatchPlayer.findAll({
+    where: { matchId: match.id },
+    transaction,
+  });
+  const playerByEngineId = new Map(
+    players.map((player) => [player.enginePlayerId, player]),
+  );
+  const teams = await MatchTeam.findAll({
+    where: { matchId: match.id },
+    transaction,
+  });
+  const teamByEngineId = new Map(
+    teams.map((team) => [team.engineTeamId, team]),
+  );
+  for (const score of state.scores)
+    await teamByEngineId
+      .get(score.teamId)
+      ?.update({ score: score.score }, { transaction });
   for (const [index, round] of state.rounds.entries()) {
     const values = {
       mode: round.mode,
       status: round.status,
       manoPlayerId: playerByEngineId.get(round.manoPlayerId)?.id,
       dealerPlayerId: playerByEngineId.get(state.dealerPlayerId)?.id,
-      winningTeamId: round.winnerTeamId ? teamByEngineId.get(round.winnerTeamId)?.id : null,
+      winningTeamId: round.winnerTeamId
+        ? teamByEngineId.get(round.winnerTeamId)?.id
+        : null,
       startedAt: round.status === 'waiting' ? null : new Date(),
       finishedAt: round.status === 'finished' ? new Date() : null,
     };
-    if (!values.manoPlayerId || !values.dealerPlayerId) throw new Error('Match projection cannot resolve a player.');
-    await MatchRound.upsert({ matchId: match.id, roundNumber: index + 1, ...values }, { transaction });
+    if (!values.manoPlayerId || !values.dealerPlayerId)
+      throw new Error('Match projection cannot resolve a player.');
+    await MatchRound.upsert(
+      { matchId: match.id, roundNumber: index + 1, ...values },
+      { transaction },
+    );
   }
-  const winner = state.winnerTeamId ? teamByEngineId.get(state.winnerTeamId) : null;
-  await match.update({ status: state.status, winningTeamId: winner?.id ?? null, ...(state.status === MATCH_STATUSES.FINISHED ? { finishedAt: new Date() } : {}) }, { transaction });
+  const winner = state.winnerTeamId
+    ? teamByEngineId.get(state.winnerTeamId)
+    : null;
+  await match.update(
+    {
+      status: state.status,
+      winningTeamId: winner?.id ?? null,
+      ...(state.status === MATCH_STATUSES.FINISHED
+        ? { finishedAt: new Date() }
+        : {}),
+    },
+    { transaction },
+  );
   return { state, playerByEngineId };
 }
 
 async function privateState(matchId, userId) {
   const matchPlayer = await MatchPlayer.findOne({ where: { matchId, userId } });
   if (!matchPlayer) throw forbidden();
-  const engine = runtimes.get(matchId);
-  if (!engine) throw new AppError('This development match must be resumed while its server is running.', 409, 'MATCH_RUNTIME_UNAVAILABLE');
-  return engine.getPrivateState(matchPlayer.enginePlayerId);
+  return getRuntime(matchId).getPrivateState(matchPlayer.enginePlayerId);
+}
+
+export async function listRooms() {
+  const rooms = await Room.findAll({
+    where: {
+      visibility: 'public',
+      status: { [Op.in]: [ROOM_STATUSES.WAITING, ROOM_STATUSES.PLAYING] },
+    },
+    include: [
+      {
+        model: RoomPlayer,
+        as: 'players',
+        include: [{ model: User, as: 'user', attributes: ['id', 'username'] }],
+      },
+      {
+        model: Match,
+        as: 'matches',
+        attributes: ['id', 'status'],
+        where: {
+          status: {
+            [Op.in]: [MATCH_STATUSES.PENDING, MATCH_STATUSES.IN_PROGRESS],
+          },
+        },
+        required: false,
+      },
+    ],
+    order: [
+      ['createdAt', 'DESC'],
+      [{ model: RoomPlayer, as: 'players' }, 'seatPosition', 'ASC'],
+    ],
+  });
+
+  return rooms.map((room) => {
+    const serialized = room.toJSON();
+    const activeMatch =
+      serialized.matches?.find(
+        (match) => match.status === MATCH_STATUSES.IN_PROGRESS,
+      ) ?? null;
+    return { ...serialized, activeMatchId: activeMatch?.id ?? null };
+  });
 }
 
 export async function createRoom(ownerId, input) {
   return sequelize.transaction(async (transaction) => {
-    const room = await Room.create({ ...input, ownerId, code: randomUUID().replaceAll('-', '').slice(0, 8) }, { transaction });
-    await RoomPlayer.create({ roomId: room.id, userId: ownerId, teamNumber: 1, seatPosition: 1, isReady: true }, { transaction });
+    const room = await Room.create(
+      { ...input, ownerId, code: randomUUID().replaceAll('-', '').slice(0, 8) },
+      { transaction },
+    );
+    await RoomPlayer.create(
+      {
+        roomId: room.id,
+        userId: ownerId,
+        teamNumber: 1,
+        seatPosition: 1,
+        isReady: true,
+      },
+      { transaction },
+    );
     return room;
   });
 }
 
 export async function joinRoom(roomId, userId) {
   return sequelize.transaction(async (transaction) => {
-    const room = await Room.findByPk(roomId, { transaction, lock: transaction.LOCK.UPDATE });
+    const room = await Room.findByPk(roomId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
     if (!room) throw notFound('Room');
-    if (room.status !== ROOM_STATUSES.WAITING) throw conflict('This room is no longer accepting players.');
-    const existing = await RoomPlayer.findOne({ where: { roomId, userId }, transaction });
+    if (room.status !== ROOM_STATUSES.WAITING)
+      throw conflict('This room is no longer accepting players.');
+    const existing = await RoomPlayer.findOne({
+      where: { roomId, userId },
+      transaction,
+    });
     if (existing) return room;
     const count = await RoomPlayer.count({ where: { roomId }, transaction });
     if (count >= room.maxPlayers) throw conflict('This room is full.');
-    await RoomPlayer.create({ roomId, userId, seatPosition: count + 1, teamNumber: count % 2 === 0 ? 1 : 2, isReady: true }, { transaction });
+    await RoomPlayer.create(
+      {
+        roomId,
+        userId,
+        seatPosition: count + 1,
+        teamNumber: count % 2 === 0 ? 1 : 2,
+        isReady: true,
+      },
+      { transaction },
+    );
     return room;
   });
 }
 
 export async function startRoom(roomId, ownerId) {
   const created = await sequelize.transaction(async (transaction) => {
-    const room = await Room.findByPk(roomId, { transaction, lock: transaction.LOCK.UPDATE });
+    const room = await Room.findByPk(roomId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
     if (!room) throw notFound('Room');
     if (room.ownerId !== ownerId) throw forbidden();
-    if (room.status !== ROOM_STATUSES.WAITING) throw conflict('This room has already started.');
-    const players = await RoomPlayer.findAll({ where: { roomId }, include: [{ model: User, as: 'user', attributes: ['id', 'username'] }], order: [['seatPosition', 'ASC']], transaction });
-    if (players.length !== room.maxPlayers) throw conflict('The room needs all seats occupied before starting.');
-    const match = await Match.create({ engineMatchId: randomUUID(), roomId: room.id, status: MATCH_STATUSES.IN_PROGRESS, playerCount: room.maxPlayers, targetScore: room.targetScore, florEnabled: room.florEnabled, puntaYHachaEnabled: room.puntaYHachaEnabled, startedAt: new Date() }, { transaction });
-    const [teamOne, teamTwo] = await Promise.all([MatchTeam.create({ matchId: match.id, engineTeamId: 'team:1', teamNumber: 1 }, { transaction }), MatchTeam.create({ matchId: match.id, engineTeamId: 'team:2', teamNumber: 2 }, { transaction })]);
-    await Promise.all(players.map((player) => MatchPlayer.create({ matchId: match.id, matchTeamId: player.teamNumber === 1 ? teamOne.id : teamTwo.id, userId: player.userId, enginePlayerId: enginePlayerId(player.userId), seatPosition: player.seatPosition }, { transaction })));
-    const engine = createEngine(match.id, room, players);
+    if (room.status !== ROOM_STATUSES.WAITING)
+      throw conflict('This room has already started.');
+    const players = await RoomPlayer.findAll({
+      where: { roomId },
+      include: [{ model: User, as: 'user', attributes: ['id', 'username'] }],
+      order: [['seatPosition', 'ASC']],
+      transaction,
+    });
+    if (players.length !== room.maxPlayers)
+      throw conflict('The room needs all seats occupied before starting.');
+    const match = await Match.create(
+      {
+        engineMatchId: randomUUID(),
+        engineSeed: randomInt(1, 2147483647),
+        roomId: room.id,
+        status: MATCH_STATUSES.IN_PROGRESS,
+        playerCount: room.maxPlayers,
+        targetScore: room.targetScore,
+        florEnabled: room.florEnabled,
+        puntaYHachaEnabled: room.puntaYHachaEnabled,
+        startedAt: new Date(),
+      },
+      { transaction },
+    );
+    const [teamOne, teamTwo] = await Promise.all([
+      MatchTeam.create(
+        { matchId: match.id, engineTeamId: 'team:1', teamNumber: 1 },
+        { transaction },
+      ),
+      MatchTeam.create(
+        { matchId: match.id, engineTeamId: 'team:2', teamNumber: 2 },
+        { transaction },
+      ),
+    ]);
+    await Promise.all(
+      players.map((player) =>
+        MatchPlayer.create(
+          {
+            matchId: match.id,
+            matchTeamId: player.teamNumber === 1 ? teamOne.id : teamTwo.id,
+            userId: player.userId,
+            enginePlayerId: enginePlayerId(player.userId),
+            seatPosition: player.seatPosition,
+          },
+          { transaction },
+        ),
+      ),
+    );
+    const engine = createEngine(match, room, players);
     const { state } = await synchronizeProjection(match, engine, transaction);
-    await MatchSnapshot.create({ matchId: match.id, version: 1, engineVersion: '0.1.0', sequenceNumber: 0, state }, { transaction });
+    await MatchSnapshot.create(
+      {
+        matchId: match.id,
+        version: 1,
+        engineVersion: '0.1.0',
+        sequenceNumber: 0,
+        state,
+      },
+      { transaction },
+    );
     await room.update({ status: ROOM_STATUSES.PLAYING }, { transaction });
-    return { matchId: match.id, state: engine.getPrivateState(enginePlayerId(ownerId)), engine };
+    return {
+      matchId: match.id,
+      state: engine.getPrivateState(enginePlayerId(ownerId)),
+      engine,
+    };
   });
   runtimes.set(created.matchId, created.engine);
+  unavailableRuntimes.delete(created.matchId);
   return { matchId: created.matchId, state: created.state };
 }
 
-export async function getMatchState(matchId, userId) { return privateState(matchId, userId); }
+export async function getMatchState(matchId, userId) {
+  return privateState(matchId, userId);
+}
 
-export async function executeAction(matchId, userId, { clientActionId, action }) {
-  const existing = await MatchAction.findOne({ where: { matchId, clientActionId } });
+export async function executeAction(
+  matchId,
+  userId,
+  { clientActionId, action },
+) {
+  const existing = await MatchAction.findOne({
+    where: { matchId, clientActionId },
+  });
   if (existing) return privateState(matchId, userId);
   const matchPlayer = await MatchPlayer.findOne({ where: { matchId, userId } });
   if (!matchPlayer) throw forbidden();
-  const engine = runtimes.get(matchId);
-  if (!engine) throw new AppError('This development match must be resumed while its server is running.', 409, 'MATCH_RUNTIME_UNAVAILABLE');
+  const engine = getRuntime(matchId);
   const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
   try {
     engine.execute(serverAction);
   } catch (error) {
-    throw new AppError(error instanceof Error ? error.message : 'The game action is invalid.', 400, 'INVALID_GAME_ACTION');
+    throw new AppError(
+      error instanceof Error ? error.message : 'The game action is invalid.',
+      400,
+      'INVALID_GAME_ACTION',
+    );
   }
   engine.drainEvents();
   await sequelize.transaction(async (transaction) => {
-    const match = await Match.findByPk(matchId, { transaction, lock: transaction.LOCK.UPDATE });
+    const match = await Match.findByPk(matchId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
     if (!match) throw notFound('Match');
-    const sequenceNumber = (await MatchAction.max('sequenceNumber', { where: { matchId }, transaction }) ?? 0) + 1;
+    const sequenceNumber =
+      ((await MatchAction.max('sequenceNumber', {
+        where: { matchId },
+        transaction,
+      })) ?? 0) + 1;
     const { state } = await synchronizeProjection(match, engine, transaction);
-    const round = await MatchRound.findOne({ where: { matchId, status: 'playing' }, order: [['roundNumber', 'DESC']], transaction }) ?? await MatchRound.findOne({ where: { matchId }, order: [['roundNumber', 'DESC']], transaction });
-    await MatchAction.create({ matchId, matchRoundId: round.id, matchPlayerId: matchPlayer.id, actionType: action.type, payload: action, sequenceNumber, clientActionId }, { transaction });
-    await MatchSnapshot.create({ matchId, version: sequenceNumber + 1, engineVersion: '0.1.0', sequenceNumber, state }, { transaction });
+    const round =
+      (await MatchRound.findOne({
+        where: { matchId, status: 'playing' },
+        order: [['roundNumber', 'DESC']],
+        transaction,
+      })) ??
+      (await MatchRound.findOne({
+        where: { matchId },
+        order: [['roundNumber', 'DESC']],
+        transaction,
+      }));
+    await MatchAction.create(
+      {
+        matchId,
+        matchRoundId: round.id,
+        matchPlayerId: matchPlayer.id,
+        actionType: action.type,
+        payload: action,
+        sequenceNumber,
+        clientActionId,
+      },
+      { transaction },
+    );
+    await MatchSnapshot.create(
+      {
+        matchId,
+        version: sequenceNumber + 1,
+        engineVersion: '0.1.0',
+        sequenceNumber,
+        state,
+      },
+      { transaction },
+    );
   });
   return privateState(matchId, userId);
 }
 
 export async function getRoom(roomId) {
-  const room = await Room.findByPk(roomId, { include: [{ model: RoomPlayer, as: 'players', include: [{ model: User, as: 'user', attributes: ['id', 'username'] }] }], order: [[{ model: RoomPlayer, as: 'players' }, 'seatPosition', 'ASC']] });
+  const room = await Room.findByPk(roomId, {
+    include: [
+      {
+        model: RoomPlayer,
+        as: 'players',
+        include: [{ model: User, as: 'user', attributes: ['id', 'username'] }],
+      },
+    ],
+    order: [[{ model: RoomPlayer, as: 'players' }, 'seatPosition', 'ASC']],
+  });
   if (!room) throw notFound('Room');
   return room;
 }

@@ -7,5 +7,12 @@ export default function AuthFeedback({ message }: AuthFeedbackProps) {
     return null;
   }
 
-  return <p className="rounded-xl border border-error/25 bg-red-50 px-3 py-2.5 text-center text-sm text-error" role="alert">{message}</p>;
+  return (
+    <p
+      className="rounded-xl border border-error/25 bg-red-50 px-3 py-2.5 text-center text-sm text-error"
+      role="alert"
+    >
+      {message}
+    </p>
+  );
 }

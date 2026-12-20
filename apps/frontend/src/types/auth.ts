@@ -25,7 +25,8 @@ export interface EmailVerificationRequiredResponse {
   email: string;
 }
 
-export type AuthOperationResponse = AuthResponse | EmailVerificationRequiredResponse;
+export type AuthOperationResponse =
+  AuthResponse | EmailVerificationRequiredResponse;
 
 export interface LoginCredentials {
   email: string;

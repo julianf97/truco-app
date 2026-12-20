@@ -1,4 +1,10 @@
-import type { AuthOperationResponse, AuthResponse, AuthUser, LoginCredentials, RegisterCredentials } from '../types/auth.js';
+import type {
+  AuthOperationResponse,
+  AuthResponse,
+  AuthUser,
+  LoginCredentials,
+  RegisterCredentials,
+} from '../types/auth.js';
 import { request } from './http-client.js';
 
 export function registerUser(credentials: RegisterCredentials) {

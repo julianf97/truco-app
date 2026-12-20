@@ -1,6 +1,12 @@
 ﻿import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { AUTH_MODES } from '../constants/auth.js';
-import type { AuthFormValues, AuthMode, FormErrors, LoginCredentials, RegisterCredentials } from '../types/auth.js';
+import type {
+  AuthFormValues,
+  AuthMode,
+  FormErrors,
+  LoginCredentials,
+  RegisterCredentials,
+} from '../types/auth.js';
 
 const INITIAL_VALUES: AuthFormValues = {
   username: '',
@@ -12,7 +18,10 @@ const INITIAL_VALUES: AuthFormValues = {
 function validate(values: AuthFormValues, mode: AuthMode): FormErrors {
   const errors: FormErrors = {};
 
-  if (mode === AUTH_MODES.REGISTER && !/^[a-zA-Z0-9_]{3,255}$/.test(values.username)) {
+  if (
+    mode === AUTH_MODES.REGISTER &&
+    !/^[a-zA-Z0-9_]{3,255}$/.test(values.username)
+  ) {
     errors.username = 'Mínimo 3 caracteres: letras, números o _.';
   }
 
@@ -24,7 +33,10 @@ function validate(values: AuthFormValues, mode: AuthMode): FormErrors {
     errors.password = 'Mínimo 12 caracteres.';
   }
 
-  if (mode === AUTH_MODES.REGISTER && values.password !== values.confirmPassword) {
+  if (
+    mode === AUTH_MODES.REGISTER &&
+    values.password !== values.confirmPassword
+  ) {
     errors.confirmPassword = 'Las contraseñas no coinciden.';
   }
 
@@ -33,7 +45,9 @@ function validate(values: AuthFormValues, mode: AuthMode): FormErrors {
 
 export default function useAuthForm(
   mode: AuthMode,
-  onSubmit: (credentials: LoginCredentials | RegisterCredentials) => Promise<boolean>,
+  onSubmit: (
+    credentials: LoginCredentials | RegisterCredentials,
+  ) => Promise<boolean>,
 ) {
   const [values, setValues] = useState<AuthFormValues>(INITIAL_VALUES);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -58,9 +72,10 @@ export default function useAuthForm(
       email: values.email.trim(),
       password: values.password,
     };
-    const credentials = mode === AUTH_MODES.REGISTER
-      ? { ...baseCredentials, username: values.username.trim() }
-      : baseCredentials;
+    const credentials =
+      mode === AUTH_MODES.REGISTER
+        ? { ...baseCredentials, username: values.username.trim() }
+        : baseCredentials;
     const wasSuccessful = await onSubmit(credentials);
 
     if (wasSuccessful) {

@@ -11,14 +11,36 @@ interface LoginFormProps {
 }
 
 export default function LoginForm({ isSubmitting, onSubmit }: LoginFormProps) {
-  const { errors, handleChange, handleSubmit, values } = useAuthForm('login', onSubmit);
+  const { errors, handleChange, handleSubmit, values } = useAuthForm(
+    'login',
+    onSubmit,
+  );
 
   return (
     <AuthFormLayout onSubmit={handleSubmit}>
-      <TextField autoComplete="email" error={errors.email} id="email" label="Email" name="email" onChange={handleChange} placeholder="Tu email" type="email" value={values.email} />
-      <PasswordField autoComplete="current-password" error={errors.password} id="password" label="Contraseña" name="password" onChange={handleChange} value={values.password} />
-      <PrimaryButton className="mt-3" type="submit" disabled={isSubmitting}>{isSubmitting ? 'Iniciando sesión…' : 'Iniciar sesión'}</PrimaryButton>
+      <TextField
+        autoComplete="email"
+        error={errors.email}
+        id="email"
+        label="Email"
+        name="email"
+        onChange={handleChange}
+        placeholder="Tu email"
+        type="email"
+        value={values.email}
+      />
+      <PasswordField
+        autoComplete="current-password"
+        error={errors.password}
+        id="password"
+        label="Contraseña"
+        name="password"
+        onChange={handleChange}
+        value={values.password}
+      />
+      <PrimaryButton className="mt-3" type="submit" disabled={isSubmitting}>
+        {isSubmitting ? 'Iniciando sesión…' : 'Iniciar sesión'}
+      </PrimaryButton>
     </AuthFormLayout>
   );
 }
-

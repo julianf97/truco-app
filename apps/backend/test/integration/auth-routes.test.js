@@ -141,7 +141,9 @@ describe('authentication HTTP API', () => {
       .send({ credential: 'google-id-token' })
       .expect(201);
 
-    expect(authService.registerWithGoogle).toHaveBeenCalledWith('google-id-token');
+    expect(authService.registerWithGoogle).toHaveBeenCalledWith(
+      'google-id-token',
+    );
     expect(response.body).toEqual(session);
   });
 

@@ -9,7 +9,9 @@ export async function sendEmailVerificationCode({ email, code }) {
   }
 
   if (!config.resendApiKey) {
-    throw new Error('RESEND_API_KEY is required when EMAIL_PROVIDER is resend.');
+    throw new Error(
+      'RESEND_API_KEY is required when EMAIL_PROVIDER is resend.',
+    );
   }
 
   const response = await fetch('https://api.resend.com/emails', {
@@ -28,6 +30,8 @@ export async function sendEmailVerificationCode({ email, code }) {
   });
 
   if (!response.ok) {
-    throw new Error(`Resend rejected the verification email with status ${response.status}.`);
+    throw new Error(
+      `Resend rejected the verification email with status ${response.status}.`,
+    );
   }
 }

@@ -14,13 +14,28 @@ interface TextFieldProps {
   value: string;
 }
 
-export default function TextField({ autoComplete, error, id, label, name, onChange, placeholder, type = 'text', value }: TextFieldProps) {
+export default function TextField({
+  autoComplete,
+  error,
+  id,
+  label,
+  name,
+  onChange,
+  placeholder,
+  type = 'text',
+  value,
+}: TextFieldProps) {
   const Icon = type === 'email' ? Mail : UserRound;
 
   return (
     <FormField error={error} htmlFor={id} label={label}>
-      <div className={`flex h-11 items-center rounded-lg border bg-white px-3 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15 ${error ? 'border-error' : 'border-border'}`}>
-        <Icon className="mr-2.5 size-5 shrink-0 text-[#4A4A46]" aria-hidden="true" />
+      <div
+        className={`flex h-11 items-center rounded-lg border bg-white px-3 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15 ${error ? 'border-error' : 'border-border'}`}
+      >
+        <Icon
+          className="mr-2.5 size-5 shrink-0 text-[#4A4A46]"
+          aria-hidden="true"
+        />
         <input
           className="min-w-0 w-full border-0 bg-transparent text-sm text-[#252521] outline-none placeholder:text-[#777772]"
           id={id}
@@ -38,4 +53,3 @@ export default function TextField({ autoComplete, error, id, label, name, onChan
     </FormField>
   );
 }
-

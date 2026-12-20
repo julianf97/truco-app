@@ -3,7 +3,16 @@ import { PLAYER_COUNTS, TARGET_SCORES } from '../constants/constants.js';
 
 const roomId = param('roomId').isInt({ min: 1 }).toInt();
 const matchId = param('matchId').isInt({ min: 1 }).toInt();
-const actionType = ['PLAY_CARD', 'CALL_ENVIDO', 'CALL_TRUCO', 'CALL_FLOR', 'RESPOND_ENVIDO', 'RESPOND_TRUCO', 'RESPOND_FLOR', 'FOLD'];
+const actionType = [
+  'PLAY_CARD',
+  'CALL_ENVIDO',
+  'CALL_TRUCO',
+  'CALL_FLOR',
+  'RESPOND_ENVIDO',
+  'RESPOND_TRUCO',
+  'RESPOND_FLOR',
+  'FOLD',
+];
 
 export const createRoomValidation = [
   body('name').isString().trim().isLength({ min: 3, max: 255 }),
@@ -21,7 +30,10 @@ export const executeActionValidation = [
   body('clientActionId').isUUID(4),
   body('action').isObject(),
   body('action.type').isIn(actionType),
-  body('action.cardIndex').if(body('action.type').equals('PLAY_CARD')).isInt({ min: 0 }).toInt(),
+  body('action.cardIndex')
+    .if(body('action.type').equals('PLAY_CARD'))
+    .isInt({ min: 0 })
+    .toInt(),
   body('action.call').optional().isString().isLength({ min: 1, max: 64 }),
   body('action.response').optional().isIn(['quiero', 'no_quiero']),
   checkExact([], { locations: ['body'] }),

@@ -1,9 +1,9 @@
-import { EnvidoCall } from "../enums/envido-call.enum.js";
+import { EnvidoCall } from '../enums/envido-call.enum.js';
 
 // Define los puntos base de los cantos con valor fijo.
 export const ENVIDO_POINTS = {
-    [EnvidoCall.ENVIDO]: 2,
-    [EnvidoCall.REAL_ENVIDO]: 3
+  [EnvidoCall.ENVIDO]: 2,
+  [EnvidoCall.REAL_ENVIDO]: 3,
 } as const;
 
 // Puntos otorgados cuando se rechaza el primer canto.

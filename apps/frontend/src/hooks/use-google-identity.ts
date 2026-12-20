@@ -7,7 +7,9 @@ function getGoogleIdentity() {
   return window.google?.accounts?.id;
 }
 
-export default function useGoogleIdentity(onCredential: (credential: string) => void) {
+export default function useGoogleIdentity(
+  onCredential: (credential: string) => void,
+) {
   const buttonRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -32,11 +34,15 @@ export default function useGoogleIdentity(onCredential: (credential: string) => 
         size: 'large',
         text: 'continue_with',
         shape: 'rectangular',
-        width: Math.floor(buttonRef.current.getBoundingClientRect().width || 400),
+        width: Math.floor(
+          buttonRef.current.getBoundingClientRect().width || 400,
+        ),
       });
     };
 
-    const existingScript = document.querySelector<HTMLScriptElement>(`script[src="${GOOGLE_SCRIPT_URL}"]`);
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      `script[src="${GOOGLE_SCRIPT_URL}"]`,
+    );
 
     if (existingScript) {
       existingScript.addEventListener('load', renderButton);

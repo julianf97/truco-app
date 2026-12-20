@@ -5,10 +5,13 @@ const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 
 function getSecret() {
-  const secret = process.env.EMAIL_VERIFICATION_SECRET ?? process.env.JWT_SECRET;
+  const secret =
+    process.env.EMAIL_VERIFICATION_SECRET ?? process.env.JWT_SECRET;
 
   if (!secret || secret.length < 32) {
-    throw new Error('EMAIL_VERIFICATION_SECRET or JWT_SECRET must contain at least 32 characters.');
+    throw new Error(
+      'EMAIL_VERIFICATION_SECRET or JWT_SECRET must contain at least 32 characters.',
+    );
   }
 
   return secret;
@@ -25,7 +28,10 @@ export function hashVerificationCode(code) {
 export function verificationCodeMatches(code, codeHash) {
   const expectedHash = Buffer.from(hashVerificationCode(code), 'hex');
   const receivedHash = Buffer.from(codeHash, 'hex');
-  return expectedHash.length === receivedHash.length && timingSafeEqual(expectedHash, receivedHash);
+  return (
+    expectedHash.length === receivedHash.length &&
+    timingSafeEqual(expectedHash, receivedHash)
+  );
 }
 
 export function getVerificationCodeExpiry() {

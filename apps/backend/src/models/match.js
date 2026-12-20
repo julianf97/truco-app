@@ -24,6 +24,15 @@ const Match = sequelize.define(
       },
     },
 
+    // Semilla persistida: permite reconstruir exactamente los repartos al reiniciar.
+    engineSeed: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      validate: {
+        min: 1,
+      },
+    },
+
     roomId: {
       type: DataTypes.INTEGER,
       allowNull: true,

@@ -1,356 +1,301 @@
-import { FlorCall } from "../enums/flor-call.enum.js";
-import { FlorStatus } from "../enums/flor-status.enum.js";
-import { CallResponse } from "../enums/call-response.enum.js";
+import { FlorCall } from '../enums/flor-call.enum.js';
+import { FlorStatus } from '../enums/flor-status.enum.js';
+import { CallResponse } from '../enums/call-response.enum.js';
 
 import {
-    FLOR_INITIAL_POINTS,
-    FLOR_POINTS,
-    FLOR_REJECTED_POINTS,
-    FLOR_ALLOWED_RAISES
-} from "../constants/flor.constants.js";
+  FLOR_INITIAL_POINTS,
+  FLOR_POINTS,
+  FLOR_REJECTED_POINTS,
+  FLOR_ALLOWED_RAISES,
+} from '../constants/flor.constants.js';
 
 export class FlorBet {
+  private calls: FlorCall[] = [];
 
-    private calls: FlorCall[] = [];
+  private status: FlorStatus = FlorStatus.NOT_STARTED;
 
-    private status: FlorStatus = FlorStatus.NOT_STARTED;
+  private declaredPlayers: Map<string, string> = new Map();
 
-    private declaredPlayers: Map<string, string> = new Map();
+  private lastCallerTeamId: string | null = null;
 
-    private lastCallerTeamId: string | null = null;
+  private respondingTeamId: string | null = null;
 
-    private respondingTeamId: string | null = null;
+  private acceptedPoints: number = 0;
 
-    private acceptedPoints: number = 0;
+  private rejectedPoints: number = 0;
 
-    private rejectedPoints: number = 0;
+  // Inicializa la apuesta con los identificadores
+  // de los dos equipos participantes.
+  constructor(
+    private readonly teamAId: string,
+    private readonly teamBId: string,
+  ) {
+    if (teamAId === teamBId) {
+      throw new Error('Invalid teams');
+    }
+  }
 
-    // Inicializa la apuesta con los identificadores
-    // de los dos equipos participantes.
-    constructor(
-        private readonly teamAId: string,
-        private readonly teamBId: string
+  // Devuelve el identificador del equipo contrario.
+  private getOpponentTeamId(teamId: string): string {
+    if (teamId === this.teamAId) {
+      return this.teamBId;
+    }
+
+    if (teamId === this.teamBId) {
+      return this.teamAId;
+    }
+
+    throw new Error('Invalid team');
+  }
+
+  // Registra la declaración de Flor de un jugador.
+  // Impide que un mismo jugador declare Flor dos veces.
+  public declareFlor(playerId: string, teamId: string): void {
+    this.getOpponentTeamId(teamId);
+
+    if (this.isFinished()) {
+      throw new Error('The flor is finished');
+    }
+
+    if (this.declaredPlayers.has(playerId)) {
+      throw new Error('The player has already declared flor');
+    }
+
+    if (
+      this.getLastCall() === FlorCall.CONTRAFLOR ||
+      this.getLastCall() === FlorCall.CONTRAFLOR_AL_RESTO
     ) {
-
-        if (teamAId === teamBId) {
-            throw new Error("Invalid teams");
-        }
+      throw new Error('Flor declarations are closed');
     }
 
-    // Devuelve el identificador del equipo contrario.
-    private getOpponentTeamId(teamId: string): string {
+    this.declaredPlayers.set(playerId, teamId);
 
-        if (teamId === this.teamAId) {
-            return this.teamBId;
-        }
+    if (this.status === FlorStatus.NOT_STARTED) {
+      this.calls.push(FlorCall.FLOR);
 
-        if (teamId === this.teamBId) {
-            return this.teamAId;
-        }
+      this.lastCallerTeamId = teamId;
 
-        throw new Error("Invalid team");
+      this.status = FlorStatus.PENDING;
+    }
+  }
+
+  // Devuelve la cantidad de flores declaradas por un equipo.
+  public getTeamFlorCount(teamId: string): number {
+    this.getOpponentTeamId(teamId);
+
+    return [...this.declaredPlayers.values()].filter(
+      (declaredTeamId) => declaredTeamId === teamId,
+    ).length;
+  }
+
+  // Indica si ambos equipos tienen flores declaradas.
+  public bothTeamsHaveFlor(): boolean {
+    return (
+      this.getTeamFlorCount(this.teamAId) > 0 &&
+      this.getTeamFlorCount(this.teamBId) > 0
+    );
+  }
+
+  // Valida que un equipo pueda aumentar la apuesta
+  // respetando la secuencia de cantos permitidos.
+  private validateRaise(teamId: string, call: FlorCall): void {
+    this.getOpponentTeamId(teamId);
+
+    if (this.status !== FlorStatus.PENDING) {
+      throw new Error('There is no pending flor');
     }
 
-    // Registra la declaración de Flor de un jugador.
-    // Impide que un mismo jugador declare Flor dos veces.
-    public declareFlor(
-        playerId: string,
-        teamId: string
-    ): void {
-
-        this.getOpponentTeamId(teamId);
-
-        if (this.isFinished()) {
-            throw new Error("The flor is finished");
-        }
-
-        if (this.declaredPlayers.has(playerId)) {
-            throw new Error("The player has already declared flor");
-        }
-
-        if (
-            this.getLastCall() === FlorCall.CONTRAFLOR ||
-            this.getLastCall() === FlorCall.CONTRAFLOR_AL_RESTO
-        ) {
-            throw new Error("Flor declarations are closed");
-        }
-
-        this.declaredPlayers.set(playerId, teamId);
-
-        if (this.status === FlorStatus.NOT_STARTED) {
-
-            this.calls.push(FlorCall.FLOR);
-
-            this.lastCallerTeamId = teamId;
-
-            this.status = FlorStatus.PENDING;
-        }
+    if (!this.bothTeamsHaveFlor()) {
+      throw new Error('Both teams must have flor');
     }
 
-    // Devuelve la cantidad de flores declaradas por un equipo.
-    public getTeamFlorCount(teamId: string): number {
-
-        this.getOpponentTeamId(teamId);
-
-        return [...this.declaredPlayers.values()].filter(
-            declaredTeamId => declaredTeamId === teamId
-        ).length;
+    if (teamId === this.lastCallerTeamId) {
+      throw new Error('The team cannot raise its own bet');
     }
 
-    // Indica si ambos equipos tienen flores declaradas.
-    public bothTeamsHaveFlor(): boolean {
+    const lastCall = this.getLastCall();
 
-        return (
-            this.getTeamFlorCount(this.teamAId) > 0 &&
-            this.getTeamFlorCount(this.teamBId) > 0
-        );
+    if (lastCall === null) {
+      throw new Error('There is no flor call');
     }
 
-    // Valida que un equipo pueda aumentar la apuesta
-    // respetando la secuencia de cantos permitidos.
-    private validateRaise(
-        teamId: string,
-        call: FlorCall
-    ): void {
+    const allowedRaises: readonly FlorCall[] = FLOR_ALLOWED_RAISES[lastCall];
 
-        this.getOpponentTeamId(teamId);
+    if (!allowedRaises.includes(call)) {
+      throw new Error('Invalid flor raise');
+    }
+  }
 
-        if (this.status !== FlorStatus.PENDING) {
-            throw new Error("There is no pending flor");
-        }
+  // Registra un aumento de apuesta de Contraflor
+  // o Contraflor al Resto.
+  public raise(teamId: string, call: FlorCall): void {
+    this.validateRaise(teamId, call);
 
-        if (!this.bothTeamsHaveFlor()) {
-            throw new Error("Both teams must have flor");
-        }
+    const previousCall = this.getLastCall();
 
-        if (teamId === this.lastCallerTeamId) {
-            throw new Error("The team cannot raise its own bet");
-        }
+    if (call === FlorCall.CONTRAFLOR) {
+      this.acceptedPoints = FLOR_POINTS[FlorCall.CONTRAFLOR];
 
-        const lastCall = this.getLastCall();
-
-        if (lastCall === null) {
-            throw new Error("There is no flor call");
-        }
-
-        const allowedRaises: readonly FlorCall[] =
-            FLOR_ALLOWED_RAISES[lastCall];
-
-        if (!allowedRaises.includes(call)) {
-            throw new Error("Invalid flor raise");
-        }
+      this.rejectedPoints = FLOR_REJECTED_POINTS[FlorCall.CONTRAFLOR];
+    } else if (call === FlorCall.CONTRAFLOR_AL_RESTO) {
+      this.rejectedPoints =
+        previousCall === FlorCall.CONTRAFLOR
+          ? FLOR_POINTS[FlorCall.CONTRAFLOR]
+          : FLOR_REJECTED_POINTS[FlorCall.CONTRAFLOR_AL_RESTO];
     }
 
-    // Registra un aumento de apuesta de Contraflor
-    // o Contraflor al Resto.
-    public raise(
-        teamId: string,
-        call: FlorCall
-    ): void {
+    this.calls.push(call);
 
-        this.validateRaise(teamId, call);
+    this.lastCallerTeamId = teamId;
 
-        const previousCall = this.getLastCall();
+    this.respondingTeamId = this.getOpponentTeamId(teamId);
+  }
 
-        if (call === FlorCall.CONTRAFLOR) {
-
-            this.acceptedPoints =
-                FLOR_POINTS[FlorCall.CONTRAFLOR];
-
-            this.rejectedPoints =
-                FLOR_REJECTED_POINTS[FlorCall.CONTRAFLOR];
-
-        } else if (call === FlorCall.CONTRAFLOR_AL_RESTO) {
-
-            this.rejectedPoints =
-                previousCall === FlorCall.CONTRAFLOR
-                    ? FLOR_POINTS[FlorCall.CONTRAFLOR]
-                    : FLOR_REJECTED_POINTS[
-                        FlorCall.CONTRAFLOR_AL_RESTO
-                    ];
-        }
-
-        this.calls.push(call);
-
-        this.lastCallerTeamId = teamId;
-
-        this.respondingTeamId =
-            this.getOpponentTeamId(teamId);
+  // Procesa la respuesta a una Contraflor
+  // o Contraflor al Resto.
+  public respond(teamId: string, response: CallResponse): void {
+    if (this.status !== FlorStatus.PENDING) {
+      throw new Error('There is no pending flor');
     }
 
-    // Procesa la respuesta a una Contraflor
-    // o Contraflor al Resto.
-    public respond(
-        teamId: string,
-        response: CallResponse
-    ): void {
-
-        if (this.status !== FlorStatus.PENDING) {
-            throw new Error("There is no pending flor");
-        }
-
-        if (this.respondingTeamId !== teamId) {
-            throw new Error("Invalid responding team");
-        }
-
-        switch (response) {
-
-            case CallResponse.QUIERO:
-
-                this.status = FlorStatus.ACCEPTED;
-
-                break;
-
-            case CallResponse.NO_QUIERO:
-
-                this.status = FlorStatus.REJECTED;
-
-                break;
-
-            default:
-                throw new Error("Invalid response");
-        }
-
-        this.respondingTeamId = null;
+    if (this.respondingTeamId !== teamId) {
+      throw new Error('Invalid responding team');
     }
 
-    // Resuelve una Flor simple sin aumentos de apuesta.
-    // Calcula los puntos según las flores del equipo ganador.
-    public resolveSimpleFlor(winningTeamId: string): void {
-
-        if (this.status !== FlorStatus.PENDING) {
-            throw new Error("There is no pending flor");
-        }
-
-        if (this.getLastCall() !== FlorCall.FLOR) {
-            throw new Error("There is an active flor raise");
-        }
-
-        const florCount = this.getTeamFlorCount(winningTeamId);
-
-        if (florCount === 0) {
-            throw new Error("The winning team has no flor");
-        }
-
-        this.acceptedPoints =
-            florCount * FLOR_INITIAL_POINTS;
-
+    switch (response) {
+      case CallResponse.QUIERO:
         this.status = FlorStatus.ACCEPTED;
 
-        this.respondingTeamId = null;
+        break;
+
+      case CallResponse.NO_QUIERO:
+        this.status = FlorStatus.REJECTED;
+
+        break;
+
+      default:
+        throw new Error('Invalid response');
     }
 
-    // Indica si se cantó Contraflor al Resto.
-    public hasContraflorAlResto(): boolean {
+    this.respondingTeamId = null;
+  }
 
-        return this.calls.includes(
-            FlorCall.CONTRAFLOR_AL_RESTO
-        );
+  // Resuelve una Flor simple sin aumentos de apuesta.
+  // Calcula los puntos según las flores del equipo ganador.
+  public resolveSimpleFlor(winningTeamId: string): void {
+    if (this.status !== FlorStatus.PENDING) {
+      throw new Error('There is no pending flor');
     }
 
-    // Devuelve los puntos de una apuesta aceptada.
-    // Recibe externamente el valor de Contraflor al Resto.
-    public getAcceptedPoints(
-        contraflorAlRestoPoints?: number
-    ): number {
-
-        if (this.status !== FlorStatus.ACCEPTED) {
-            throw new Error("The flor was not accepted");
-        }
-
-        if (this.hasContraflorAlResto()) {
-
-            if (
-                contraflorAlRestoPoints === undefined ||
-                !Number.isInteger(contraflorAlRestoPoints) ||
-                contraflorAlRestoPoints <= 0
-            ) {
-                throw new Error(
-                    "Invalid contraflor al resto points"
-                );
-            }
-
-            return contraflorAlRestoPoints;
-        }
-
-        return this.acceptedPoints;
+    if (this.getLastCall() !== FlorCall.FLOR) {
+      throw new Error('There is an active flor raise');
     }
 
-    // Devuelve los puntos correspondientes
-    // al rechazo de la última apuesta.
-    public getRejectedPoints(): number {
+    const florCount = this.getTeamFlorCount(winningTeamId);
 
-        if (this.status !== FlorStatus.REJECTED) {
-            throw new Error("The flor was not rejected");
-        }
-
-        return this.rejectedPoints;
+    if (florCount === 0) {
+      throw new Error('The winning team has no flor');
     }
 
-    // Marca la apuesta como resuelta después
-    // de otorgar los puntos correspondientes.
-    public markAsResolved(): void {
+    this.acceptedPoints = florCount * FLOR_INITIAL_POINTS;
 
-        if (
-            this.status !== FlorStatus.ACCEPTED &&
-            this.status !== FlorStatus.REJECTED
-        ) {
-            throw new Error("The flor cannot be resolved");
-        }
+    this.status = FlorStatus.ACCEPTED;
 
-        this.status = FlorStatus.RESOLVED;
+    this.respondingTeamId = null;
+  }
+
+  // Indica si se cantó Contraflor al Resto.
+  public hasContraflorAlResto(): boolean {
+    return this.calls.includes(FlorCall.CONTRAFLOR_AL_RESTO);
+  }
+
+  // Devuelve los puntos de una apuesta aceptada.
+  // Recibe externamente el valor de Contraflor al Resto.
+  public getAcceptedPoints(contraflorAlRestoPoints?: number): number {
+    if (this.status !== FlorStatus.ACCEPTED) {
+      throw new Error('The flor was not accepted');
     }
 
-    // Indica si la apuesta ya no admite nuevos cantos.
-    public isFinished(): boolean {
+    if (this.hasContraflorAlResto()) {
+      if (
+        contraflorAlRestoPoints === undefined ||
+        !Number.isInteger(contraflorAlRestoPoints) ||
+        contraflorAlRestoPoints <= 0
+      ) {
+        throw new Error('Invalid contraflor al resto points');
+      }
 
-        return (
-            this.status === FlorStatus.ACCEPTED ||
-            this.status === FlorStatus.REJECTED ||
-            this.status === FlorStatus.RESOLVED
-        );
+      return contraflorAlRestoPoints;
     }
 
-    // Indica si la Flor se encuentra pendiente.
-    public isPending(): boolean {
+    return this.acceptedPoints;
+  }
 
-        return this.status === FlorStatus.PENDING;
+  // Devuelve los puntos correspondientes
+  // al rechazo de la última apuesta.
+  public getRejectedPoints(): number {
+    if (this.status !== FlorStatus.REJECTED) {
+      throw new Error('The flor was not rejected');
     }
 
-    // Devuelve el último canto realizado.
-    public getLastCall(): FlorCall | null {
+    return this.rejectedPoints;
+  }
 
-        return this.calls[this.calls.length - 1] ?? null;
+  // Marca la apuesta como resuelta después
+  // de otorgar los puntos correspondientes.
+  public markAsResolved(): void {
+    if (
+      this.status !== FlorStatus.ACCEPTED &&
+      this.status !== FlorStatus.REJECTED
+    ) {
+      throw new Error('The flor cannot be resolved');
     }
 
-    // Devuelve una copia del historial de cantos.
-    public getCalls(): FlorCall[] {
+    this.status = FlorStatus.RESOLVED;
+  }
 
-        return [...this.calls];
-    }
+  // Indica si la apuesta ya no admite nuevos cantos.
+  public isFinished(): boolean {
+    return (
+      this.status === FlorStatus.ACCEPTED ||
+      this.status === FlorStatus.REJECTED ||
+      this.status === FlorStatus.RESOLVED
+    );
+  }
 
-    // Devuelve los identificadores de los jugadores
-    // que declararon Flor.
-    public getDeclaredPlayerIds(): string[] {
+  // Indica si la Flor se encuentra pendiente.
+  public isPending(): boolean {
+    return this.status === FlorStatus.PENDING;
+  }
 
-        return [...this.declaredPlayers.keys()];
-    }
+  // Devuelve el último canto realizado.
+  public getLastCall(): FlorCall | null {
+    return this.calls[this.calls.length - 1] ?? null;
+  }
 
-    // Devuelve el estado actual de la apuesta.
-    public getStatus(): FlorStatus {
+  // Devuelve una copia del historial de cantos.
+  public getCalls(): FlorCall[] {
+    return [...this.calls];
+  }
 
-        return this.status;
-    }
+  // Devuelve los identificadores de los jugadores
+  // que declararon Flor.
+  public getDeclaredPlayerIds(): string[] {
+    return [...this.declaredPlayers.keys()];
+  }
 
-    // Devuelve el equipo que realizó el último canto.
-    public getLastCallerTeamId(): string | null {
+  // Devuelve el estado actual de la apuesta.
+  public getStatus(): FlorStatus {
+    return this.status;
+  }
 
-        return this.lastCallerTeamId;
-    }
+  // Devuelve el equipo que realizó el último canto.
+  public getLastCallerTeamId(): string | null {
+    return this.lastCallerTeamId;
+  }
 
-    // Devuelve el equipo que debe responder a la apuesta.
-    public getRespondingTeamId(): string | null {
-
-        return this.respondingTeamId;
-    }
+  // Devuelve el equipo que debe responder a la apuesta.
+  public getRespondingTeamId(): string | null {
+    return this.respondingTeamId;
+  }
 }

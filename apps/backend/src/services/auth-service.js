@@ -246,9 +246,9 @@ export async function verifyEmail({ email, code }) {
     });
     const verificationCode = user
       ? await findEmailVerificationCodeByUserId(user.id, {
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      })
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        })
       : null;
 
     if (!user || !verificationCode) {
@@ -274,7 +274,9 @@ export async function verifyEmail({ email, code }) {
       if (attempts >= MAX_ATTEMPTS) {
         await deleteEmailVerificationCodeByUserId(user.id, { transaction });
       } else {
-        await updateEmailVerificationAttempts(verificationCode.id, attempts, { transaction });
+        await updateEmailVerificationAttempts(verificationCode.id, attempts, {
+          transaction,
+        });
       }
 
       throw new AppError(

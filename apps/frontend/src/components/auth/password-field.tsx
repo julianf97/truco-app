@@ -12,13 +12,26 @@ interface PasswordFieldProps {
   value: string;
 }
 
-export default function PasswordField({ autoComplete, error, id, label, name, onChange, value }: PasswordFieldProps) {
+export default function PasswordField({
+  autoComplete,
+  error,
+  id,
+  label,
+  name,
+  onChange,
+  value,
+}: PasswordFieldProps) {
   const [isVisible, setIsVisible] = useState(false);
 
   return (
     <FormField error={error} htmlFor={id} label={label}>
-      <div className={`flex h-11 items-center rounded-lg border bg-white px-3 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15 ${error ? 'border-error' : 'border-border'}`}>
-        <LockKeyhole className="mr-2.5 size-5 shrink-0 text-[#4A4A46]" aria-hidden="true" />
+      <div
+        className={`flex h-11 items-center rounded-lg border bg-white px-3 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition focus-within:border-primary focus-within:ring-3 focus-within:ring-primary/15 ${error ? 'border-error' : 'border-border'}`}
+      >
+        <LockKeyhole
+          className="mr-2.5 size-5 shrink-0 text-[#4A4A46]"
+          aria-hidden="true"
+        />
         <input
           className="min-w-0 w-full border-0 bg-transparent text-sm text-[#252521] outline-none placeholder:text-[#777772]"
           id={id}
@@ -38,10 +51,13 @@ export default function PasswordField({ autoComplete, error, id, label, name, on
           aria-label={isVisible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
           onClick={() => setIsVisible((currentValue) => !currentValue)}
         >
-          {isVisible ? <EyeOff className="size-5" aria-hidden="true" /> : <Eye className="size-5" aria-hidden="true" />}
+          {isVisible ? (
+            <EyeOff className="size-5" aria-hidden="true" />
+          ) : (
+            <Eye className="size-5" aria-hidden="true" />
+          )}
         </button>
       </div>
     </FormField>
   );
 }
-

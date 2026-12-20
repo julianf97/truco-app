@@ -10,7 +10,13 @@ interface EmailVerificationViewProps {
   onSubmit: (code: string) => Promise<boolean>;
 }
 
-export default function EmailVerificationView({ email, error, isSubmitting, onResend, onSubmit }: EmailVerificationViewProps) {
+export default function EmailVerificationView({
+  email,
+  error,
+  isSubmitting,
+  onResend,
+  onSubmit,
+}: EmailVerificationViewProps) {
   const [code, setCode] = useState('');
   const [resent, setResent] = useState(false);
 
@@ -25,11 +31,21 @@ export default function EmailVerificationView({ email, error, isSubmitting, onRe
   };
 
   return (
-    <section className="grid justify-items-center gap-4 pt-5 text-center" aria-live="polite">
-      <h2 className="text-2xl font-bold text-background [font-family:Georgia,serif]">Verificá tu email</h2>
-      <p className="max-w-sm text-sm leading-relaxed text-slate-600">Enviamos un código de 6 dígitos a <strong>{email}</strong>.</p>
+    <section
+      className="grid justify-items-center gap-4 pt-5 text-center"
+      aria-live="polite"
+    >
+      <h2 className="text-2xl font-bold text-background [font-family:Georgia,serif]">
+        Verificá tu email
+      </h2>
+      <p className="max-w-sm text-sm leading-relaxed text-slate-600">
+        Enviamos un código de 6 dígitos a <strong>{email}</strong>.
+      </p>
       <form className="grid w-full gap-3" onSubmit={handleSubmit}>
-        <label className="grid gap-1 text-left text-sm font-medium text-[#252521]" htmlFor="verification-code">
+        <label
+          className="grid gap-1 text-left text-sm font-medium text-[#252521]"
+          htmlFor="verification-code"
+        >
           Código de verificación
           <input
             autoComplete="one-time-code"
@@ -44,12 +60,24 @@ export default function EmailVerificationView({ email, error, isSubmitting, onRe
             value={code}
           />
         </label>
-        <PrimaryButton disabled={isSubmitting || code.length !== 6} type="submit">{isSubmitting ? 'Verificando...' : 'Verificar cuenta'}</PrimaryButton>
+        <PrimaryButton
+          disabled={isSubmitting || code.length !== 6}
+          type="submit"
+        >
+          {isSubmitting ? 'Verificando...' : 'Verificar cuenta'}
+        </PrimaryButton>
       </form>
-      <button className="text-sm font-semibold text-primary underline underline-offset-2 transition hover:text-primary-hover focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary" disabled={isSubmitting} type="button" onClick={handleResend}>
+      <button
+        className="text-sm font-semibold text-primary underline underline-offset-2 transition hover:text-primary-hover focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        disabled={isSubmitting}
+        type="button"
+        onClick={handleResend}
+      >
         Reenviar código
       </button>
-      {resent ? <p className="text-sm text-primary">Código reenviado.</p> : null}
+      {resent ? (
+        <p className="text-sm text-primary">Código reenviado.</p>
+      ) : null}
       <AuthFeedback message={error} />
     </section>
   );

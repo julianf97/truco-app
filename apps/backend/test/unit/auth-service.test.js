@@ -33,7 +33,9 @@ const emailVerificationRepository = {
 const emailService = { sendEmailVerificationCode: jest.fn() };
 const emailVerification = {
   createVerificationCode: jest.fn(() => '123456'),
-  getVerificationCodeExpiry: jest.fn(() => new Date('2030-01-01T00:00:00.000Z')),
+  getVerificationCodeExpiry: jest.fn(
+    () => new Date('2030-01-01T00:00:00.000Z'),
+  ),
   hashVerificationCode: jest.fn(() => 'verification-code-hash'),
   MAX_ATTEMPTS: 5,
   verificationCodeMatches: jest.fn(),
@@ -63,8 +65,14 @@ jest.unstable_mockModule(
   '../../src/repositories/email-verification-code-repository.js',
   () => emailVerificationRepository,
 );
-jest.unstable_mockModule('../../src/services/email-service.js', () => emailService);
-jest.unstable_mockModule('../../src/utils/email-verification.js', () => emailVerification);
+jest.unstable_mockModule(
+  '../../src/services/email-service.js',
+  () => emailService,
+);
+jest.unstable_mockModule(
+  '../../src/utils/email-verification.js',
+  () => emailVerification,
+);
 jest.unstable_mockModule('../../src/utils/auth-tokens.js', () => authTokens);
 jest.unstable_mockModule(
   '../../src/utils/google-identity.js',
@@ -120,7 +128,9 @@ describe('auth service', () => {
       },
       { transaction },
     );
-    expect(emailVerificationRepository.createEmailVerificationCode).toHaveBeenCalledWith(
+    expect(
+      emailVerificationRepository.createEmailVerificationCode,
+    ).toHaveBeenCalledWith(
       {
         userId: 7,
         codeHash: 'verification-code-hash',
@@ -132,7 +142,10 @@ describe('auth service', () => {
       email: 'julian@example.com',
       code: '123456',
     });
-    expect(result).toEqual({ verificationRequired: true, email: 'julian@example.com' });
+    expect(result).toEqual({
+      verificationRequired: true,
+      email: 'julian@example.com',
+    });
     expect(refreshTokenRepository.createRefreshToken).not.toHaveBeenCalled();
   });
 
@@ -251,7 +264,9 @@ describe('auth service', () => {
   });
 
   test('does not create an account while signing in with an unknown Google identity', async () => {
-    await expect(authService.loginWithGoogle('google-id-token')).rejects.toMatchObject({
+    await expect(
+      authService.loginWithGoogle('google-id-token'),
+    ).rejects.toMatchObject({
       statusCode: 401,
       code: 'GOOGLE_ACCOUNT_NOT_FOUND',
     });
@@ -273,7 +288,10 @@ describe('auth service', () => {
       },
       { transaction },
     );
-    expect(result).toEqual({ verificationRequired: true, email: 'julian@example.com' });
+    expect(result).toEqual({
+      verificationRequired: true,
+      email: 'julian@example.com',
+    });
   });
 
   test('rejects Google registration when that identity already has an account', async () => {
@@ -282,7 +300,9 @@ describe('auth service', () => {
       googleSubject: 'google-subject',
     });
 
-    await expect(authService.registerWithGoogle('google-id-token')).rejects.toMatchObject({
+    await expect(
+      authService.registerWithGoogle('google-id-token'),
+    ).rejects.toMatchObject({
       statusCode: 409,
       code: 'GOOGLE_ACCOUNT_ALREADY_REGISTERED',
     });
@@ -292,7 +312,9 @@ describe('auth service', () => {
   test('links a password account when Google verifies the same email', async () => {
     userRepository.findUserByEmail.mockResolvedValue(user);
 
-    await expect(authService.loginWithGoogle('google-id-token')).resolves.toMatchObject({
+    await expect(
+      authService.loginWithGoogle('google-id-token'),
+    ).resolves.toMatchObject({
       user: { id: 7, hasGoogleLogin: true, hasPassword: true },
     });
     expect(userRepository.updateGoogleSubject).toHaveBeenCalledWith(

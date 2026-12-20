@@ -1,6 +1,7 @@
 import './db/config.js';
 import { app } from './app.js';
 import { sequelize } from './db/index.js';
+import { restoreActiveMatchRuntimes } from './services/match-service.js';
 
 const port = process.env.PORT ?? 3000;
 
@@ -12,10 +13,12 @@ async function startServer() {
 
     await sequelize.sync({
       alter: process.env.DB_SYNC_ALTER === 'true',
-      force: false,
+      force: true,
     });
 
     console.log('Database synchronized successfully');
+
+    await restoreActiveMatchRuntimes();
 
     app.listen(port, () => {
       console.log(`Backend listening on http://localhost:${port}`);
