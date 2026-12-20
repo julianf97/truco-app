@@ -28,6 +28,7 @@ export const matchIdValidation = [matchId];
 export const executeActionValidation = [
   matchId,
   body('clientActionId').isUUID(4),
+  body('expectedVersion').isInt({ min: 1 }).toInt(),
   body('action').isObject(),
   body('action.type').isIn(actionType),
   body('action.cardIndex')

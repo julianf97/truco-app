@@ -35,6 +35,15 @@ function conflict(message) {
   return new AppError(message, 409, 'MATCH_CONFLICT');
 }
 
+function stateVersionConflict(expectedVersion, currentStateVersion) {
+  return new AppError(
+    'The match state has changed. Refresh the game state and try again.',
+    409,
+    'MATCH_STATE_VERSION_CONFLICT',
+    { expectedVersion, currentStateVersion },
+  );
+}
+
 function createSeededRandom(seed) {
   let state = seed >>> 0;
   if (state === 0) state = 1;
@@ -220,9 +229,17 @@ async function synchronizeProjection(match, engine, transaction) {
 }
 
 async function privateState(matchId, userId) {
-  const matchPlayer = await MatchPlayer.findOne({ where: { matchId, userId } });
+  const [match, matchPlayer] = await Promise.all([
+    Match.findByPk(matchId, { attributes: ['id', 'stateVersion'] }),
+    MatchPlayer.findOne({ where: { matchId, userId } }),
+  ]);
+  if (!match) throw notFound('Match');
   if (!matchPlayer) throw forbidden();
-  return getRuntime(matchId).getPrivateState(matchPlayer.enginePlayerId);
+
+  return {
+    ...getRuntime(matchId).getPrivateState(matchPlayer.enginePlayerId),
+    stateVersion: match.stateVersion,
+  };
 }
 
 export async function listRooms() {
@@ -336,6 +353,7 @@ export async function startRoom(roomId, ownerId) {
     const match = await Match.create(
       {
         engineMatchId: randomUUID(),
+        stateVersion: 1,
         engineSeed: randomInt(1, 2147483647),
         roomId: room.id,
         status: MATCH_STATUSES.IN_PROGRESS,
@@ -386,7 +404,10 @@ export async function startRoom(roomId, ownerId) {
     await room.update({ status: ROOM_STATUSES.PLAYING }, { transaction });
     return {
       matchId: match.id,
-      state: engine.getPrivateState(enginePlayerId(ownerId)),
+      state: {
+        ...engine.getPrivateState(enginePlayerId(ownerId)),
+        stateVersion: match.stateVersion,
+      },
       engine,
     };
   });
@@ -402,14 +423,23 @@ export async function getMatchState(matchId, userId) {
 export async function executeAction(
   matchId,
   userId,
-  { clientActionId, action },
+  { clientActionId, expectedVersion, action },
 ) {
   const existing = await MatchAction.findOne({
     where: { matchId, clientActionId },
   });
   if (existing) return privateState(matchId, userId);
-  const matchPlayer = await MatchPlayer.findOne({ where: { matchId, userId } });
+
+  const [match, matchPlayer] = await Promise.all([
+    Match.findByPk(matchId, { attributes: ['id', 'stateVersion'] }),
+    MatchPlayer.findOne({ where: { matchId, userId } }),
+  ]);
+  if (!match) throw notFound('Match');
   if (!matchPlayer) throw forbidden();
+  if (match.stateVersion !== expectedVersion) {
+    throw stateVersionConflict(expectedVersion, match.stateVersion);
+  }
+
   const engine = getRuntime(matchId);
   const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
   try {
@@ -433,6 +463,7 @@ export async function executeAction(
         where: { matchId },
         transaction,
       })) ?? 0) + 1;
+    const nextStateVersion = match.stateVersion + 1;
     const { state } = await synchronizeProjection(match, engine, transaction);
     const round =
       (await MatchRound.findOne({
@@ -460,13 +491,14 @@ export async function executeAction(
     await MatchSnapshot.create(
       {
         matchId,
-        version: sequenceNumber + 1,
+        version: nextStateVersion,
         engineVersion: '0.1.0',
         sequenceNumber,
         state,
       },
       { transaction },
     );
+    await match.update({ stateVersion: nextStateVersion }, { transaction });
   });
   return privateState(matchId, userId);
 }

@@ -48,6 +48,16 @@ const Match = sequelize.define(
       defaultValue: MATCH_STATUSES.PENDING,
     },
 
+    // Authoritative version of the confirmed match state.
+    stateVersion: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+      validate: {
+        min: 1,
+      },
+    },
+
     playerCount: {
       type: DataTypes.SMALLINT,
       allowNull: false,
