@@ -93,6 +93,88 @@ function sameState(first, second) {
   return isDeepStrictEqual(first, second);
 }
 
+function isUniqueConstraintError(error) {
+  return error?.name === 'SequelizeUniqueConstraintError';
+}
+
+function assertMatchingClientAction(existing, matchPlayer, action) {
+  if (
+    existing.matchPlayerId !== matchPlayer.id ||
+    existing.actionType !== action.type ||
+    !sameState(existing.payload, action)
+  ) {
+    throw conflict('The client action id is already assigned to another action.');
+  }
+}
+
+async function findConfirmedClientAction(
+  matchId,
+  userId,
+  clientActionId,
+  action,
+  transaction,
+  match,
+) {
+  const matchPlayer = await MatchPlayer.findOne({
+    where: { matchId, userId },
+    transaction,
+  });
+  if (!matchPlayer) throw forbidden();
+
+  const existing = await MatchAction.findOne({
+    where: { matchId, clientActionId },
+    transaction,
+  });
+  if (!existing) return { matchPlayer, confirmed: null };
+
+  assertMatchingClientAction(existing, matchPlayer, action);
+
+  return {
+    matchPlayer,
+    confirmed: {
+      engine: await rebuildRuntime(matchId, transaction, match),
+      enginePlayerId: matchPlayer.enginePlayerId,
+      stateVersion: match.stateVersion,
+    },
+  };
+}
+
+function publishConfirmedRuntime(matchId, confirmed) {
+  runtimes.set(matchId, confirmed.engine);
+  unavailableRuntimes.delete(matchId);
+
+  return {
+    ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
+    stateVersion: confirmed.stateVersion,
+  };
+}
+
+async function recoverUniqueClientAction(
+  matchId,
+  userId,
+  clientActionId,
+  action,
+) {
+  return sequelize.transaction(async (transaction) => {
+    const match = await Match.findByPk(matchId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!match) throw notFound('Match');
+
+    const { confirmed } = await findConfirmedClientAction(
+      matchId,
+      userId,
+      clientActionId,
+      action,
+      transaction,
+      match,
+    );
+
+    return confirmed;
+  });
+}
+
 async function rebuildRuntime(matchId, transaction, persistedMatch = null) {
   const match =
     persistedMatch ?? (await Match.findByPk(matchId, { transaction }));
@@ -432,120 +514,117 @@ export async function executeAction(
   { clientActionId, expectedVersion, action },
 ) {
   return enqueueMatchCommand(matchId, async () => {
-    const confirmed = await sequelize.transaction(async (transaction) => {
-      const match = await Match.findByPk(matchId, {
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      });
-      if (!match) throw notFound('Match');
+    let confirmed;
 
-      const matchPlayer = await MatchPlayer.findOne({
-        where: { matchId, userId },
-        transaction,
-      });
-      if (!matchPlayer) throw forbidden();
+    try {
+      confirmed = await sequelize.transaction(async (transaction) => {
+        const match = await Match.findByPk(matchId, {
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+        if (!match) throw notFound('Match');
 
-      const existing = await MatchAction.findOne({
-        where: { matchId, clientActionId },
-        transaction,
-      });
-      if (existing) {
-        if (
-          existing.matchPlayerId !== matchPlayer.id ||
-          existing.actionType !== action.type ||
-          !sameState(existing.payload, action)
-        ) {
-          throw conflict(
-            'The client action id is already assigned to another action.',
-          );
+        const idempotency = await findConfirmedClientAction(
+          matchId,
+          userId,
+          clientActionId,
+          action,
+          transaction,
+          match,
+        );
+        if (idempotency.confirmed) return idempotency.confirmed;
+
+        const { matchPlayer } = idempotency;
+        if (match.stateVersion !== expectedVersion) {
+          throw stateVersionConflict(expectedVersion, match.stateVersion);
         }
 
-        return {
-          engine: await rebuildRuntime(matchId, transaction, match),
-          enginePlayerId: matchPlayer.enginePlayerId,
-          stateVersion: match.stateVersion,
-        };
-      }
+        // The candidate is rebuilt from the last committed action log while the
+        // match row is locked. The shared cache is untouched until commit.
+        const engine = await rebuildRuntime(matchId, transaction, match);
+        const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
+        try {
+          engine.execute(serverAction);
+        } catch (error) {
+          throw new AppError(
+            error instanceof Error
+              ? error.message
+              : 'The game action is invalid.',
+            400,
+            'INVALID_GAME_ACTION',
+          );
+        }
+        engine.drainEvents();
 
-      if (match.stateVersion !== expectedVersion) {
-        throw stateVersionConflict(expectedVersion, match.stateVersion);
-      }
-
-      // The candidate is rebuilt from the last committed action log while the
-      // match row is locked. The shared cache is untouched until commit.
-      const engine = await rebuildRuntime(matchId, transaction, match);
-      const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
-      try {
-        engine.execute(serverAction);
-      } catch (error) {
-        throw new AppError(
-          error instanceof Error ? error.message : 'The game action is invalid.',
-          400,
-          'INVALID_GAME_ACTION',
+        const sequenceNumber =
+          ((await MatchAction.max('sequenceNumber', {
+            where: { matchId },
+            transaction,
+          })) ?? 0) + 1;
+        const nextStateVersion = match.stateVersion + 1;
+        const { state } = await synchronizeProjection(
+          match,
+          engine,
+          transaction,
         );
-      }
-      engine.drainEvents();
+        const round =
+          (await MatchRound.findOne({
+            where: { matchId, status: 'playing' },
+            order: [['roundNumber', 'DESC']],
+            transaction,
+          })) ??
+          (await MatchRound.findOne({
+            where: { matchId },
+            order: [['roundNumber', 'DESC']],
+            transaction,
+          }));
+        if (!round) throw new Error('The match has no persisted round.');
 
-      const sequenceNumber =
-        ((await MatchAction.max('sequenceNumber', {
-          where: { matchId },
-          transaction,
-        })) ?? 0) + 1;
-      const nextStateVersion = match.stateVersion + 1;
-      const { state } = await synchronizeProjection(match, engine, transaction);
-      const round =
-        (await MatchRound.findOne({
-          where: { matchId, status: 'playing' },
-          order: [['roundNumber', 'DESC']],
-          transaction,
-        })) ??
-        (await MatchRound.findOne({
-          where: { matchId },
-          order: [['roundNumber', 'DESC']],
-          transaction,
-        }));
-      if (!round) throw new Error('The match has no persisted round.');
+        await MatchAction.create(
+          {
+            matchId,
+            matchRoundId: round.id,
+            matchPlayerId: matchPlayer.id,
+            actionType: action.type,
+            payload: action,
+            sequenceNumber,
+            clientActionId,
+          },
+          { transaction },
+        );
+        await MatchSnapshot.create(
+          {
+            matchId,
+            version: nextStateVersion,
+            engineVersion: '0.1.0',
+            sequenceNumber,
+            state,
+          },
+          { transaction },
+        );
+        await match.update({ stateVersion: nextStateVersion }, { transaction });
 
-      await MatchAction.create(
-        {
-          matchId,
-          matchRoundId: round.id,
-          matchPlayerId: matchPlayer.id,
-          actionType: action.type,
-          payload: action,
-          sequenceNumber,
-          clientActionId,
-        },
-        { transaction },
+        return {
+          engine,
+          enginePlayerId: matchPlayer.enginePlayerId,
+          stateVersion: nextStateVersion,
+        };
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+
+      confirmed = await recoverUniqueClientAction(
+        matchId,
+        userId,
+        clientActionId,
+        action,
       );
-      await MatchSnapshot.create(
-        {
-          matchId,
-          version: nextStateVersion,
-          engineVersion: '0.1.0',
-          sequenceNumber,
-          state,
-        },
-        { transaction },
-      );
-      await match.update({ stateVersion: nextStateVersion }, { transaction });
-
-      return {
-        engine,
-        enginePlayerId: matchPlayer.enginePlayerId,
-        stateVersion: nextStateVersion,
-      };
-    });
+      if (!confirmed) throw error;
+    }
 
     // A failed transaction never reaches this point, so the cached runtime
     // always represents a database-confirmed match state.
-    runtimes.set(matchId, confirmed.engine);
-    unavailableRuntimes.delete(matchId);
-
-    return {
-      ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
-      stateVersion: confirmed.stateVersion,
-    };
+    return publishConfirmedRuntime(matchId, confirmed);
   });
 }
 

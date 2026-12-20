@@ -1,5 +1,6 @@
 ﻿import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import request from 'supertest';
+import AppError from '../../src/errors/app-error.js';
 
 const matchService = {
   createRoom: jest.fn(),
@@ -72,5 +73,37 @@ describe('match action version contract', () => {
       action: { type: 'FOLD' },
     });
     expect(response.body.state.stateVersion).toBe(2);
+  });
+
+  test('surfaces idempotency conflicts as HTTP 409 without retrying the action', async () => {
+    matchService.executeAction.mockRejectedValueOnce(
+      new AppError(
+        'This client action ID was already used for a different action.',
+        409,
+        'MATCH_CONFLICT',
+      ),
+    );
+
+    const response = await request(app)
+      .post('/game/matches/1/actions')
+      .send({
+        clientActionId,
+        expectedVersion: 1,
+        action: { type: 'FOLD' },
+      })
+      .expect(409);
+
+    expect(response.body).toEqual({
+      error: {
+        code: 'MATCH_CONFLICT',
+        message: 'This client action ID was already used for a different action.',
+      },
+    });
+    expect(matchService.executeAction).toHaveBeenCalledTimes(1);
+    expect(matchService.executeAction).toHaveBeenCalledWith(1, 1, {
+      clientActionId,
+      expectedVersion: 1,
+      action: { type: 'FOLD' },
+    });
   });
 });

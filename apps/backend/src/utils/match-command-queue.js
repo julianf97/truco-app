@@ -7,11 +7,13 @@ const queues = new Map();
 export function enqueueMatchCommand(matchId, operation) {
   const previous = queues.get(matchId) ?? Promise.resolve();
   const current = previous.catch(() => undefined).then(operation);
-  const tracked = current.finally(() => {
-    if (queues.get(matchId) === tracked) {
-      queues.delete(matchId);
-    }
-  });
+  const tracked = current
+    .catch(() => undefined)
+    .finally(() => {
+      if (queues.get(matchId) === tracked) {
+        queues.delete(matchId);
+      }
+    });
 
   queues.set(matchId, tracked);
 

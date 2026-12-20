@@ -1,0 +1,347 @@
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { Match as EngineMatch, Player, Team } from '@truco/game-engine';
+
+let fixture;
+
+const Match = {
+  findByPk: jest.fn(async () => fixture.match),
+};
+const MatchAction = {
+  create: jest.fn(async (values) => {
+    if (fixture.createAction) return fixture.createAction(values);
+
+    fixture.actions.push(values);
+    return values;
+  }),
+  findAll: jest.fn(async () => fixture.actions),
+  findOne: jest.fn(async ({ where: { clientActionId } }) =>
+    fixture.actions.find((action) => action.clientActionId === clientActionId),
+  ),
+  max: jest.fn(async () =>
+    fixture.actions.length === 0
+      ? null
+      : Math.max(...fixture.actions.map((action) => action.sequenceNumber)),
+  ),
+};
+const MatchPlayer = {
+  findAll: jest.fn(async () => fixture.matchPlayers),
+  findOne: jest.fn(async ({ where: { matchId, userId } }) =>
+    fixture.matchPlayers.find(
+      (player) => player.matchId === matchId && player.userId === userId,
+    ),
+  ),
+};
+const MatchRound = {
+  findOne: jest.fn(async () => fixture.round),
+  upsert: jest.fn(async () => fixture.round),
+};
+const MatchSnapshot = {
+  create: jest.fn(async (values) => {
+    fixture.snapshots.push(values);
+    fixture.snapshot = { state: values.state };
+    return values;
+  }),
+  scope: jest.fn(() => ({
+    findOne: jest.fn(async () => fixture.snapshot),
+  })),
+};
+const MatchTeam = {
+  findAll: jest.fn(async () => fixture.matchTeams),
+};
+const Room = {
+  findByPk: jest.fn(async () => fixture.room),
+};
+const RoomPlayer = {
+  findAll: jest.fn(async () => fixture.roomPlayers),
+};
+
+const transaction = { LOCK: { UPDATE: 'UPDATE' } };
+const sequelize = {
+  transaction: jest.fn(async (callback) => callback(transaction)),
+};
+
+jest.unstable_mockModule('../../src/models/index.js', () => ({
+  Match,
+  MatchAction,
+  MatchPlayer,
+  MatchRound,
+  MatchSnapshot,
+  MatchTeam,
+  Room,
+  RoomPlayer,
+  User: {},
+}));
+jest.unstable_mockModule('../../src/db/index.js', () => ({ sequelize }));
+
+const { executeAction } = await import('../../src/services/match-service.js');
+
+function createSeededRandom(seed) {
+  let state = seed >>> 0;
+  if (state === 0) state = 1;
+
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createEngine(seed) {
+  const teamOne = new Team('team:1', 'Equipo 1');
+  const teamTwo = new Team('team:2', 'Equipo 2');
+
+  teamOne.addPlayer(new Player('user:1', 'Uno'));
+  teamTwo.addPlayer(new Player('user:2', 'Dos'));
+
+  const engine = new EngineMatch('match:1', teamOne, teamTwo, {
+    targetScore: 15,
+    florEnabled: false,
+    puntaYHachaEnabled: false,
+    random: createSeededRandom(seed),
+  });
+  engine.start();
+  engine.drainEvents();
+
+  return engine;
+}
+
+function createFixture({ persisted = false } = {}) {
+  const engineSeed = 123;
+  const engine = createEngine(engineSeed);
+  const initialAction = ['user:1', 'user:2']
+    .flatMap((playerId) => engine.getPrivateState(playerId).availableActions)
+    .find((action) => action.type === 'FOLD');
+
+  if (!initialAction) {
+    throw new Error('The idempotency fixture requires an available FOLD action.');
+  }
+
+  engine.execute(initialAction);
+  engine.drainEvents();
+
+  const { playerId, ...action } = initialAction;
+  const userId = Number(playerId.replace('user:', ''));
+  const clientActionId = '8d9d4258-df43-4fbf-8115-ca944cf710d6';
+  const matchPlayers = [
+    { id: 1, matchId: 1, userId: 1, enginePlayerId: 'user:1' },
+    { id: 2, matchId: 1, userId: 2, enginePlayerId: 'user:2' },
+  ];
+  const actor = matchPlayers.find((player) => player.userId === userId);
+
+  fixture = {
+    match: {
+      id: 1,
+      roomId: 1,
+      status: 'in_progress',
+      stateVersion: persisted ? 2 : 1,
+      engineSeed,
+      playerCount: 2,
+      update: jest.fn(async (values) => Object.assign(fixture.match, values)),
+    },
+    room: {
+      id: 1,
+      targetScore: 15,
+      florEnabled: false,
+      puntaYHachaEnabled: false,
+    },
+    roomPlayers: [
+      {
+        userId: 1,
+        teamNumber: 1,
+        seatPosition: 1,
+        user: { id: 1, username: 'Uno' },
+      },
+      {
+        userId: 2,
+        teamNumber: 2,
+        seatPosition: 2,
+        user: { id: 2, username: 'Dos' },
+      },
+    ],
+    matchPlayers,
+    matchTeams: [
+      { engineTeamId: 'team:1', update: jest.fn() },
+      { engineTeamId: 'team:2', update: jest.fn() },
+    ],
+    round: { id: 1 },
+    actions: persisted
+      ? [
+          {
+            matchPlayerId: actor.id,
+            actionType: action.type,
+            clientActionId,
+            payload: action,
+            sequenceNumber: 1,
+          },
+        ]
+      : [],
+    snapshot: persisted ? { state: engine.getPublicState() } : null,
+    snapshots: [],
+    publicStateAfterAction: engine.getPublicState(),
+    expectedState: engine.getPrivateState(playerId),
+    request: {
+      matchId: 1,
+      userId,
+      command: {
+        clientActionId,
+        expectedVersion: 1,
+        action,
+      },
+    },
+  };
+}
+
+function executeRequest(command = fixture.request.command, userId = fixture.request.userId) {
+  return executeAction(fixture.request.matchId, userId, command);
+}
+
+function stateVersionUpdates() {
+  return fixture.match.update.mock.calls.filter(
+    ([values]) => values.stateVersion !== undefined,
+  );
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+describe('match action idempotency', () => {
+  test('returns the already confirmed state for an identical retry with an older expected version', async () => {
+    createFixture({ persisted: true });
+
+    const response = await executeRequest({
+      ...fixture.request.command,
+      expectedVersion: 1,
+    });
+
+    expect(response).toEqual({
+      ...fixture.expectedState,
+      stateVersion: 2,
+    });
+    expect(MatchAction.create).not.toHaveBeenCalled();
+    expect(MatchSnapshot.create).not.toHaveBeenCalled();
+    expect(fixture.match.update).not.toHaveBeenCalled();
+    expect(MatchAction.max).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      name: 'action type',
+      changeCommand: (command) => ({
+        ...command,
+        action: { type: 'CALL_TRUCO' },
+      }),
+    },
+    {
+      name: 'payload',
+      changeCommand: (command) => ({
+        ...command,
+        action: { ...command.action, replayMarker: 'different' },
+      }),
+    },
+    {
+      name: 'player',
+      changeCommand: (command) => command,
+      otherPlayer: true,
+    },
+  ])(
+    'rejects a client action id reused with a different $name',
+    async ({ changeCommand, otherPlayer }) => {
+      createFixture({ persisted: true });
+      const userId = otherPlayer
+        ? fixture.request.userId === 1
+          ? 2
+          : 1
+        : fixture.request.userId;
+
+      await expect(
+        executeRequest(changeCommand(fixture.request.command), userId),
+      ).rejects.toMatchObject({
+        code: 'MATCH_CONFLICT',
+        statusCode: 409,
+      });
+
+      expect(MatchAction.create).not.toHaveBeenCalled();
+      expect(MatchSnapshot.create).not.toHaveBeenCalled();
+      expect(fixture.match.update).not.toHaveBeenCalled();
+      expect(fixture.actions).toHaveLength(1);
+      expect(fixture.match.stateVersion).toBe(2);
+    },
+  );
+
+  test('persists exactly once when identical commands arrive concurrently', async () => {
+    createFixture();
+
+    const [firstResponse, retryResponse] = await Promise.all([
+      executeRequest(),
+      executeRequest(),
+    ]);
+
+    expect(retryResponse).toEqual(firstResponse);
+    expect(MatchAction.create).toHaveBeenCalledTimes(1);
+    expect(MatchSnapshot.create).toHaveBeenCalledTimes(1);
+    expect(stateVersionUpdates()).toHaveLength(1);
+    expect(fixture.actions).toHaveLength(1);
+    expect(fixture.actions[0]).toMatchObject({
+      clientActionId: fixture.request.command.clientActionId,
+      sequenceNumber: 1,
+    });
+    expect(fixture.snapshots).toEqual([
+      expect.objectContaining({ version: 2, sequenceNumber: 1 }),
+    ]);
+    expect(fixture.match.stateVersion).toBe(2);
+  });
+
+  test('allows only one of two concurrent commands that reuse an id incompatibly', async () => {
+    createFixture();
+    const conflictingCommand = {
+      ...fixture.request.command,
+      action: { type: 'CALL_TRUCO' },
+    };
+
+    const [first, second] = await Promise.allSettled([
+      executeRequest(),
+      executeRequest(conflictingCommand),
+    ]);
+
+    expect(first.status).toBe('fulfilled');
+    expect(second).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'MATCH_CONFLICT',
+        statusCode: 409,
+      }),
+    });
+    expect(MatchAction.create).toHaveBeenCalledTimes(1);
+    expect(MatchSnapshot.create).toHaveBeenCalledTimes(1);
+    expect(fixture.actions).toHaveLength(1);
+    expect(fixture.match.stateVersion).toBe(2);
+  });
+
+  test('recovers an identical command after a cross-instance unique constraint race', async () => {
+    createFixture();
+    fixture.createAction = async (values) => {
+      fixture.actions.push(values);
+      fixture.snapshot = { state: fixture.publicStateAfterAction };
+      fixture.match.stateVersion = 2;
+
+      const error = new Error('duplicate key value violates unique constraint');
+      error.name = 'SequelizeUniqueConstraintError';
+      throw error;
+    };
+
+    await expect(executeRequest()).resolves.toEqual({
+      ...fixture.expectedState,
+      stateVersion: 2,
+    });
+
+    expect(MatchAction.create).toHaveBeenCalledTimes(1);
+    expect(MatchSnapshot.create).not.toHaveBeenCalled();
+    expect(stateVersionUpdates()).toHaveLength(0);
+    expect(fixture.actions).toHaveLength(1);
+    expect(fixture.match.stateVersion).toBe(2);
+    expect(sequelize.transaction).toHaveBeenCalledTimes(2);
+  });
+});
