@@ -88,6 +88,7 @@ export interface GameRoundState {
 }
 
 export interface GameState {
+  stateVersion: number;
   status?: string;
   playerId?: string;
   teamId?: string;
@@ -152,12 +153,20 @@ export function getGameState(matchId: number) {
   );
 }
 
-export function executeGameAction(matchId: number, action: GameAction) {
+export function executeGameAction(
+  matchId: number,
+  expectedVersion: number,
+  action: GameAction,
+) {
   return request<{ state: GameState }>(
     `/game/matches/${matchId}/actions`,
     authorizedOptions({
       method: 'POST',
-      body: JSON.stringify({ clientActionId: crypto.randomUUID(), action }),
+      body: JSON.stringify({
+        clientActionId: crypto.randomUUID(),
+        expectedVersion,
+        action,
+      }),
     }),
   );
 }

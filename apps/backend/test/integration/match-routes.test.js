@@ -1,0 +1,76 @@
+﻿import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import request from 'supertest';
+
+const matchService = {
+  createRoom: jest.fn(),
+  executeAction: jest.fn(),
+  getMatchState: jest.fn(),
+  getRoom: jest.fn(),
+  joinRoom: jest.fn(),
+  listRooms: jest.fn(),
+  startRoom: jest.fn(),
+};
+
+jest.unstable_mockModule(
+  '../../src/services/match-service.js',
+  () => matchService,
+);
+
+jest.unstable_mockModule(
+  '../../src/middlewares/authenticate.js',
+  () => ({
+    default: (request, _response, next) => {
+      request.auth = { userId: 1, role: 'regular' };
+      next();
+    },
+  }),
+);
+
+const { app } = await import('../../src/app.js');
+
+const clientActionId = '8d9d4258-df43-4fbf-8115-ca944cf710d6';
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  matchService.executeAction.mockResolvedValue({
+    stateVersion: 2,
+    playerId: 'user:1',
+    availableActions: [],
+  });
+});
+
+describe('match action version contract', () => {
+  test('requires the expected confirmed state version', async () => {
+    const response = await request(app)
+      .post('/game/matches/1/actions')
+      .send({
+        clientActionId,
+        action: { type: 'FOLD' },
+      })
+      .expect(400);
+
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(response.body.error.details).toContainEqual(
+      expect.objectContaining({ field: 'expectedVersion' }),
+    );
+    expect(matchService.executeAction).not.toHaveBeenCalled();
+  });
+
+  test('forwards the expected version and returns a versioned state', async () => {
+    const response = await request(app)
+      .post('/game/matches/1/actions')
+      .send({
+        clientActionId,
+        expectedVersion: 1,
+        action: { type: 'FOLD' },
+      })
+      .expect(200);
+
+    expect(matchService.executeAction).toHaveBeenCalledWith(1, 1, {
+      clientActionId,
+      expectedVersion: 1,
+      action: { type: 'FOLD' },
+    });
+    expect(response.body.state.stateVersion).toBe(2);
+  });
+});

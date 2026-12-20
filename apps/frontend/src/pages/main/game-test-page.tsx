@@ -314,11 +314,20 @@ export default function GameTestPage({
       : 'Esperando jugada del rival';
 
   const submitAction = async (action: GameAction) => {
+    if (!state || !Number.isInteger(state.stateVersion)) {
+      setError('No se pudo determinar la version actual de la partida. Actualiza el estado.');
+      return;
+    }
+
     const key = `${action.type}-${action.cardIndex ?? action.call ?? action.response ?? ''}`;
     setPendingAction(key);
     setError(null);
     try {
-      const response = await executeGameAction(matchId, action);
+      const response = await executeGameAction(
+        matchId,
+        state.stateVersion,
+        action,
+      );
       setState(response.state);
     } catch (cause) {
       setError(errorMessage(cause));
