@@ -1,0 +1,267 @@
+import { describe, expect, jest, test } from '@jest/globals';
+import { Match as EngineMatch, Player, Team } from '@truco/game-engine';
+
+let fixture;
+
+const Match = {
+  findAll: jest.fn(async () => [{ id: fixture.match.id }]),
+  findByPk: jest.fn(async () => fixture.match),
+};
+const MatchAction = {
+  findAll: jest.fn(async () => fixture.actions),
+};
+const MatchPlayer = {
+  findAll: jest.fn(async () => fixture.matchPlayers),
+  findOne: jest.fn(async ({ where: { userId } }) =>
+    fixture.matchPlayers.find((player) => player.userId === userId),
+  ),
+};
+const MatchSnapshot = {
+  scope: jest.fn(() => ({
+    findOne: jest.fn(async () => fixture.snapshot),
+  })),
+};
+const Room = {
+  findByPk: jest.fn(async () => fixture.room),
+};
+const RoomPlayer = {
+  findAll: jest.fn(async () => fixture.roomPlayers),
+};
+
+jest.unstable_mockModule('../../src/models/index.js', () => ({
+  Match,
+  MatchAction,
+  MatchPlayer,
+  MatchRound: {},
+  MatchSnapshot,
+  MatchTeam: {},
+  Room,
+  RoomPlayer,
+  User: {},
+}));
+jest.unstable_mockModule('../../src/db/index.js', () => ({
+  sequelize: {},
+}));
+
+const { getMatchState, restoreActiveMatchRuntimes } = await import(
+  '../../src/services/match-service.js'
+);
+
+function createSeededRandom(seed) {
+  let state = seed >>> 0;
+
+  if (state === 0) state = 1;
+
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createEngine({ seed, florEnabled = false }) {
+  const teamOne = new Team('team:1', 'Equipo 1');
+  const teamTwo = new Team('team:2', 'Equipo 2');
+
+  teamOne.addPlayer(new Player('user:1', 'Uno'));
+  teamTwo.addPlayer(new Player('user:2', 'Dos'));
+
+  const engine = new EngineMatch('match:1', teamOne, teamTwo, {
+    targetScore: 15,
+    florEnabled,
+    puntaYHachaEnabled: false,
+    random: createSeededRandom(seed),
+  });
+
+  engine.start();
+  engine.drainEvents();
+
+  return engine;
+}
+
+function executeAvailableAction(engine, type, matcher = () => true) {
+  const action = ['user:1', 'user:2']
+    .flatMap((playerId) => engine.getPrivateState(playerId).availableActions)
+    .find((candidate) => candidate.type === type && matcher(candidate));
+
+  if (!action) {
+    throw new Error(`No ${type} action is available for the recovery fixture.`);
+  }
+
+  engine.execute(action);
+  engine.drainEvents();
+
+  const { playerId, ...payload } = action;
+
+  return {
+    matchPlayerId: Number(playerId.replace('user:', '')),
+    actionType: payload.type,
+    payload,
+  };
+}
+
+function buildRecoveryCases() {
+  const cases = [];
+  const addCase = (name, options, steps) => {
+    const engine = createEngine(options);
+    const actions = [];
+
+    for (const step of steps) {
+      actions.push(step(engine));
+      cases.push({
+        name: `${name}: recovers after ${actions.at(-1).actionType}`,
+        options,
+        actions: [...actions],
+        expectedPublicState: engine.getPublicState(),
+        expectedPrivateState: engine.getPrivateState('user:1'),
+      });
+    }
+  };
+
+  addCase('card play', { seed: 123 }, [
+    (engine) => executeAvailableAction(engine, 'PLAY_CARD'),
+  ]);
+  addCase('pending truco', { seed: 123 }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_TRUCO',
+        (action) => action.call === 'truco',
+      ),
+  ]);
+  addCase('accepted truco', { seed: 123 }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_TRUCO',
+        (action) => action.call === 'truco',
+      ),
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'RESPOND_TRUCO',
+        (action) => action.response === 'quiero',
+      ),
+  ]);
+  addCase('pending envido', { seed: 123 }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_ENVIDO',
+        (action) => action.call === 'envido',
+      ),
+  ]);
+  addCase('accepted envido', { seed: 123 }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_ENVIDO',
+        (action) => action.call === 'envido',
+      ),
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'RESPOND_ENVIDO',
+        (action) => action.response === 'quiero',
+      ),
+  ]);
+  addCase('pending flor', { seed: 240, florEnabled: true }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_FLOR',
+        (action) => action.call === 'flor' && action.playerId === 'user:1',
+      ),
+  ]);
+  addCase('accepted contraflor', { seed: 240, florEnabled: true }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_FLOR',
+        (action) => action.call === 'flor' && action.playerId === 'user:1',
+      ),
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_FLOR',
+        (action) => action.call === 'flor' && action.playerId === 'user:2',
+      ),
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'CALL_FLOR',
+        (action) =>
+          action.call === 'contraflor' && action.playerId === 'user:2',
+      ),
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'RESPOND_FLOR',
+        (action) => action.response === 'quiero',
+      ),
+  ]);
+  addCase('fold', { seed: 123 }, [
+    (engine) => executeAvailableAction(engine, 'FOLD'),
+  ]);
+
+  return cases;
+}
+
+function setFixture(recoveryCase) {
+  fixture = {
+    match: {
+      id: 1,
+      roomId: 1,
+      status: 'in_progress',
+      stateVersion: recoveryCase.actions.length + 1,
+      engineSeed: recoveryCase.options.seed,
+      playerCount: 2,
+    },
+    room: {
+      id: 1,
+      targetScore: 15,
+      florEnabled: recoveryCase.options.florEnabled ?? false,
+      puntaYHachaEnabled: false,
+    },
+    roomPlayers: [
+      {
+        userId: 1,
+        teamNumber: 1,
+        seatPosition: 1,
+        user: { id: 1, username: 'Uno' },
+      },
+      {
+        userId: 2,
+        teamNumber: 2,
+        seatPosition: 2,
+        user: { id: 2, username: 'Dos' },
+      },
+    ],
+    matchPlayers: [
+      { id: 1, userId: 1, enginePlayerId: 'user:1' },
+      { id: 2, userId: 2, enginePlayerId: 'user:2' },
+    ],
+    actions: recoveryCase.actions.map((action, index) => ({
+      ...action,
+      sequenceNumber: index + 1,
+    })),
+    snapshot: {
+      state: recoveryCase.expectedPublicState,
+    },
+  };
+}
+
+describe('match runtime recovery', () => {
+  test.each(buildRecoveryCases())('$name', async (recoveryCase) => {
+    setFixture(recoveryCase);
+
+    await restoreActiveMatchRuntimes();
+
+    await expect(getMatchState(1, 1)).resolves.toEqual({
+      ...recoveryCase.expectedPrivateState,
+      stateVersion: recoveryCase.actions.length + 1,
+    });
+  });
+});

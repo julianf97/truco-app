@@ -92,8 +92,9 @@ function sameState(first, second) {
   return JSON.stringify(first) === JSON.stringify(second);
 }
 
-async function rebuildRuntime(matchId) {
-  const match = await Match.findByPk(matchId);
+async function rebuildRuntime(matchId, transaction, persistedMatch = null) {
+  const match =
+    persistedMatch ?? (await Match.findByPk(matchId, { transaction }));
   if (!match) throw notFound('Match');
   if (!Number.isInteger(match.engineSeed)) {
     throw new Error(
@@ -101,12 +102,13 @@ async function rebuildRuntime(matchId) {
     );
   }
 
-  const room = await Room.findByPk(match.roomId);
+  const room = await Room.findByPk(match.roomId, { transaction });
   if (!room) throw new Error('La mesa original de esta partida ya no existe.');
   const roomPlayers = await RoomPlayer.findAll({
     where: { roomId: room.id },
     include: [{ model: User, as: 'user', attributes: ['id', 'username'] }],
     order: [['seatPosition', 'ASC']],
+    transaction,
   });
   if (roomPlayers.length !== match.playerCount)
     throw new Error('Los jugadores persistidos no coinciden con esta partida.');
@@ -116,11 +118,13 @@ async function rebuildRuntime(matchId) {
     MatchAction.findAll({
       where: { matchId },
       order: [['sequenceNumber', 'ASC']],
+      transaction,
     }),
-    MatchPlayer.findAll({ where: { matchId } }),
+    MatchPlayer.findAll({ where: { matchId }, transaction }),
     MatchSnapshot.scope('withState').findOne({
       where: { matchId },
       order: [['sequenceNumber', 'DESC']],
+      transaction,
     }),
   ]);
   const playersById = new Map(
@@ -427,7 +431,7 @@ export async function executeAction(
   { clientActionId, expectedVersion, action },
 ) {
   return enqueueMatchCommand(matchId, async () => {
-    await sequelize.transaction(async (transaction) => {
+    const confirmed = await sequelize.transaction(async (transaction) => {
       const match = await Match.findByPk(matchId, {
         transaction,
         lock: transaction.LOCK.UPDATE,
@@ -455,14 +459,20 @@ export async function executeAction(
           );
         }
 
-        return;
+        return {
+          engine: await rebuildRuntime(matchId, transaction, match),
+          enginePlayerId: matchPlayer.enginePlayerId,
+          stateVersion: match.stateVersion,
+        };
       }
 
       if (match.stateVersion !== expectedVersion) {
         throw stateVersionConflict(expectedVersion, match.stateVersion);
       }
 
-      const engine = getRuntime(matchId);
+      // The candidate is rebuilt from the last committed action log while the
+      // match row is locked. The shared cache is untouched until commit.
+      const engine = await rebuildRuntime(matchId, transaction, match);
       const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
       try {
         engine.execute(serverAction);
@@ -518,9 +528,23 @@ export async function executeAction(
         { transaction },
       );
       await match.update({ stateVersion: nextStateVersion }, { transaction });
+
+      return {
+        engine,
+        enginePlayerId: matchPlayer.enginePlayerId,
+        stateVersion: nextStateVersion,
+      };
     });
 
-    return privateState(matchId, userId);
+    // A failed transaction never reaches this point, so the cached runtime
+    // always represents a database-confirmed match state.
+    runtimes.set(matchId, confirmed.engine);
+    unavailableRuntimes.delete(matchId);
+
+    return {
+      ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
+      stateVersion: confirmed.stateVersion,
+    };
   });
 }
 
