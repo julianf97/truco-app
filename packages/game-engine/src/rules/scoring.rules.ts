@@ -16,8 +16,9 @@ export class ScoringRules {
     return Math.max(0, targetScore - team.getScore());
   }
 
-  // Calcula los puntos de la Falta Envido según
-  // los puntos que le faltan al equipo que va ganando.
+  // Calcula los puntos de la Falta Envido usando siempre los puntos
+  // que le faltan al equipo que va ganando para alcanzar el tanteador.
+  // Las malas y las buenas no alteran esta regla.
   public static calculateFaltaEnvido(
     teamA: Team,
     teamB: Team,
