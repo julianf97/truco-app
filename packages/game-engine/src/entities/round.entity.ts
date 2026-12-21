@@ -195,6 +195,17 @@ export class Round {
     return player;
   }
 
+  // Busca un jugador que todavía puede intervenir en la mano.
+  private getActivePlayerById(playerId: string): Player {
+    const player = this.getPlayerById(playerId);
+
+    if (this.foldedPlayerIds.has(player.id)) {
+      throw new Error('The player has folded');
+    }
+
+    return player;
+  }
+
   // Devuelve el equipo al que pertenece un jugador.
   private getPlayerTeam(playerId: string): Team {
     if (this.teamA.hasPlayer(playerId)) {
@@ -325,7 +336,7 @@ export class Round {
   // Registra la declaración de Flor de un jugador
   // y verifica si puede resolverse automáticamente.
   public declareFlor(playerId: string): void {
-    const player = this.getPlayerById(playerId);
+    const player = this.getActivePlayerById(playerId);
 
     this.validateFlorDeclaration(player);
 
@@ -384,7 +395,7 @@ export class Round {
       throw new Error('Flor is disabled');
     }
 
-    const player = this.getPlayerById(playerId);
+    const player = this.getActivePlayerById(playerId);
 
     if (!FlorRules.hasFlor(player.getOriginalHand())) {
       throw new Error('The player does not have flor');
@@ -424,7 +435,7 @@ export class Round {
       throw new Error('There is an active flor raise');
     }
 
-    const player = this.getPlayerById(playerId);
+    const player = this.getActivePlayerById(playerId);
 
     if (!FlorRules.hasFlor(player.getOriginalHand())) {
       throw new Error('The player does not have flor');
@@ -456,7 +467,7 @@ export class Round {
       throw new Error('Flor is disabled');
     }
 
-    const player = this.getPlayerById(playerId);
+    const player = this.getActivePlayerById(playerId);
 
     if (!FlorRules.hasFlor(player.getOriginalHand())) {
       throw new Error('The player does not have flor');
@@ -522,6 +533,92 @@ export class Round {
     return (
       this.florEnabled && (this.hasUndeclaredFlor() || this.florBet.isPending())
     );
+  }
+
+  // Indica si el jugador puede declarar Flor sin que el motor rechace la acción.
+  public canDeclareFlor(playerId: string): boolean {
+    try {
+      const player = this.getActivePlayerById(playerId);
+
+      this.validateFlorDeclaration(player);
+
+      return !this.florBet.getDeclaredPlayerIds().includes(playerId);
+    } catch {
+      return false;
+    }
+  }
+
+  // Indica si el jugador puede responder una apuesta pendiente de Flor.
+  public canRespondFlor(playerId: string): boolean {
+    try {
+      this.validateRoundInProgress();
+
+      if (!this.florEnabled) {
+        return false;
+      }
+
+      const player = this.getActivePlayerById(playerId);
+
+      if (!FlorRules.hasFlor(player.getOriginalHand())) {
+        return false;
+      }
+
+      return (
+        this.florBet.isPending() &&
+        this.florBet.getRespondingTeamId() === this.getPlayerTeam(playerId).id
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  // Devuelve las subas de Flor que el jugador puede realizar ahora.
+  public getAvailableFlorRaises(playerId: string): FlorCall[] {
+    try {
+      this.validateRoundInProgress();
+
+      if (!this.florEnabled || this.hasUndeclaredFlor()) {
+        return [];
+      }
+
+      const player = this.getActivePlayerById(playerId);
+
+      if (
+        !FlorRules.hasFlor(player.getOriginalHand()) ||
+        !this.florBet.getDeclaredPlayerIds().includes(playerId)
+      ) {
+        return [];
+      }
+
+      return this.florBet.getAvailableRaises(this.getPlayerTeam(playerId).id);
+    } catch {
+      return [];
+    }
+  }
+
+  // Indica si el jugador rival puede resolver una Flor simple sin aumentos.
+  public canResolveSimpleFlor(playerId: string): boolean {
+    try {
+      this.validateRoundInProgress();
+
+      if (
+        !this.florEnabled ||
+        this.hasUndeclaredFlor() ||
+        !this.florBet.isPending() ||
+        this.florBet.getLastCall() !== FlorCall.FLOR
+      ) {
+        return false;
+      }
+
+      const player = this.getActivePlayerById(playerId);
+
+      return (
+        FlorRules.hasFlor(player.getOriginalHand()) &&
+        this.getPlayerTeam(playerId).id !== this.florBet.getLastCallerTeamId()
+      );
+    } catch {
+      return false;
+    }
   }
 
   // Devuelve el estado actual de la apuesta de Flor.
@@ -599,7 +696,7 @@ export class Round {
       throw new Error('Envido is unavailable when flor is present');
     }
 
-    const player = this.getPlayerById(playerId);
+    const player = this.getActivePlayerById(playerId);
 
     const team = this.getPlayerTeam(playerId);
 
@@ -623,7 +720,7 @@ export class Round {
       throw new Error('Flor must be resolved first');
     }
 
-    this.getPlayerById(playerId);
+    this.getActivePlayerById(playerId);
 
     const team = this.getPlayerTeam(playerId);
 
@@ -682,6 +779,31 @@ export class Round {
     return this.envidoBet.getStatus() === EnvidoStatus.PENDING;
   }
 
+  // Devuelve los cantos de Envido que el jugador puede realizar ahora.
+  public getAvailableEnvidoCalls(playerId: string): EnvidoCall[] {
+    try {
+      this.validateRoundInProgress();
+
+      if (this.florEnabled && this.getPlayersWithFlor().length > 0) {
+        return [];
+      }
+
+      const player = this.getActivePlayerById(playerId);
+
+      if (this.envidoBet.isFinished()) {
+        return [];
+      }
+
+      if (this.envidoBet.getStatus() === EnvidoStatus.NOT_STARTED) {
+        this.validateInitialEnvidoCall(player);
+      }
+
+      return this.envidoBet.getAvailableCalls(this.getPlayerTeam(playerId).id);
+    } catch {
+      return [];
+    }
+  }
+
   // Devuelve el estado actual de la apuesta de Envido.
   public getEnvidoStatus(): EnvidoStatus {
     return this.envidoBet.getStatus();
@@ -714,7 +836,7 @@ export class Round {
       throw new Error('Envido must be resolved first');
     }
 
-    this.getPlayerById(playerId);
+    this.getActivePlayerById(playerId);
 
     const team = this.getPlayerTeam(playerId);
 
@@ -734,7 +856,7 @@ export class Round {
       throw new Error('Envido must be resolved first');
     }
 
-    this.getPlayerById(playerId);
+    this.getActivePlayerById(playerId);
 
     const team = this.getPlayerTeam(playerId);
 
@@ -764,6 +886,23 @@ export class Round {
   // Indica si existe un Truco pendiente de respuesta.
   public hasPendingTruco(): boolean {
     return this.trucoBet.isPending();
+  }
+
+  // Devuelve el siguiente canto de Truco que el jugador puede realizar ahora.
+  public getAvailableTrucoCalls(playerId: string): TrucoCall[] {
+    try {
+      this.validateRoundInProgress();
+
+      if (this.hasPendingFlor() || this.hasPendingEnvido()) {
+        return [];
+      }
+
+      this.getActivePlayerById(playerId);
+
+      return this.trucoBet.getAvailableCalls(this.getPlayerTeam(playerId).id);
+    } catch {
+      return [];
+    }
   }
 
   // Devuelve el estado actual de la apuesta de Truco.

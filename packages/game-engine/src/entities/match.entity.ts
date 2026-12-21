@@ -10,8 +10,6 @@ import { Team } from './team.entity.js';
 
 import { CallResponse } from '../enums/call-response.enum.js';
 
-import { EnvidoCall } from '../enums/envido-call.enum.js';
-
 import { FlorCall } from '../enums/flor-call.enum.js';
 
 import { MatchStatus } from '../enums/match-status.enum.js';
@@ -401,47 +399,40 @@ export class Match {
 
     const team = this.getTeamForPlayer(playerId);
 
-    if (round.hasPendingEnvido())
-      return round.getEnvidoRespondingTeamId() === team.id
-        ? this.responses(playerId, 'RESPOND_ENVIDO')
-        : [];
-
-    if (round.hasPendingTruco())
-      return round.getTrucoRespondingTeamId() === team.id
-        ? this.responses(playerId, 'RESPOND_TRUCO')
-        : [];
-
-    if (round.hasPendingFlor())
-      return this.getFlorActions(round, playerId, team);
-
     const actions: GameAction[] = [{ type: 'FOLD', playerId }];
+
+    if (round.hasPendingEnvido()) {
+      if (round.getEnvidoRespondingTeamId() === team.id) {
+        actions.push(...this.responses(playerId, 'RESPOND_ENVIDO'));
+      }
+
+      actions.push(...this.envidoCallActions(round, playerId));
+
+      return actions;
+    }
+
+    if (round.hasPendingTruco()) {
+      if (round.getTrucoRespondingTeamId() === team.id) {
+        actions.push(...this.responses(playerId, 'RESPOND_TRUCO'));
+      }
+
+      actions.push(...this.trucoCallActions(round, playerId));
+      actions.push(...this.envidoCallActions(round, playerId));
+
+      return actions;
+    }
+
+    if (round.hasPendingFlor()) {
+      actions.push(...this.getFlorActions(round, playerId));
+
+      return actions;
+    }
 
     if (round.getCurrentPlayer().id === playerId)
       actions.push(...this.cardActions(playerId, this.getPlayer(playerId)));
 
-    const truco = round.getNextTrucoCall();
-
-    if (
-      truco &&
-      (!round.getTrucoRaisingTeamId() ||
-        round.getTrucoRaisingTeamId() === team.id)
-    )
-      actions.push({ type: 'CALL_TRUCO', playerId, call: truco });
-
-    if (
-      round.getTricks().length === 1 &&
-      this.getPlayer(playerId).getRemainingCards() === 3 &&
-      round.getEnvidoStatus() === 'not_started' &&
-      !round.hasFlor()
-    ) {
-      actions.push(
-        ...Object.values(EnvidoCall).map((call) => ({
-          type: 'CALL_ENVIDO' as const,
-          playerId,
-          call,
-        })),
-      );
-    }
+    actions.push(...this.trucoCallActions(round, playerId));
+    actions.push(...this.envidoCallActions(round, playerId));
 
     return actions;
   }
@@ -459,32 +450,55 @@ export class Match {
     })) as GameAction[];
   }
 
+  // Construye los cantos de Envido validados por la ronda.
+  private envidoCallActions(round: Round, playerId: string): GameAction[] {
+    return round.getAvailableEnvidoCalls(playerId).map((call) => ({
+      type: 'CALL_ENVIDO' as const,
+      playerId,
+      call,
+    }));
+  }
+
+  // Construye los cantos de Truco validados por la ronda.
+  private trucoCallActions(round: Round, playerId: string): GameAction[] {
+    return round.getAvailableTrucoCalls(playerId).map((call) => ({
+      type: 'CALL_TRUCO' as const,
+      playerId,
+      call,
+    }));
+  }
+
   // Calcula las opciones públicas relacionadas con Flor para el jugador correspondiente.
 
   private getFlorActions(
     round: Round,
     playerId: string,
-    team: Team,
   ): GameAction[] {
-    if (round.getFlorRespondingTeamId() === team.id)
-      return this.responses(playerId, 'RESPOND_FLOR');
+    const actions: GameAction[] = [];
 
-    if (!round.hasDeclaredFlor(playerId))
-      return [{ type: 'CALL_FLOR', playerId, call: FlorCall.FLOR }];
+    if (round.canRespondFlor(playerId)) {
+      actions.push(...this.responses(playerId, 'RESPOND_FLOR'));
+    }
 
-    if (round.hasUndeclaredFlor()) return [];
+    const calls: FlorCall[] = [];
 
-    if (round.getFlorLastCallerTeamId() === team.id) return [];
+    if (round.canDeclareFlor(playerId)) {
+      calls.push(FlorCall.FLOR);
+    }
 
-    return [
-      FlorCall.RESOLVE_FLOR,
-      FlorCall.CONTRAFLOR,
-      FlorCall.CONTRAFLOR_AL_RESTO,
-    ].map((call) => ({
+    if (round.canResolveSimpleFlor(playerId)) {
+      calls.push(FlorCall.RESOLVE_FLOR);
+    }
+
+    calls.push(...round.getAvailableFlorRaises(playerId));
+
+    actions.push(...calls.map((call) => ({
       type: 'CALL_FLOR' as const,
       playerId,
       call,
-    }));
+    })));
+
+    return actions;
   }
 
   // Convierte las cartas privadas restantes del jugador en acciones de juego.

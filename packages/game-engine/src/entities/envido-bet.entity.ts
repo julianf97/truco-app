@@ -61,9 +61,18 @@ export class EnvidoBet {
 
   // Valida que el nuevo canto respete las reglas
   // y el orden de las apuestas del Envido.
-  private validateCall(call: EnvidoCall): void {
+  private validateCall(teamId: string, call: EnvidoCall): void {
+    this.getOpponentTeamId(teamId);
+
     if (this.isFinished()) {
       throw new Error('The envido is finished');
+    }
+
+    if (
+      this.status === EnvidoStatus.PENDING &&
+      this.respondingTeamId !== teamId
+    ) {
+      throw new Error('It is not your turn to respond');
     }
 
     const lastCall = this.calls[this.calls.length - 1];
@@ -107,14 +116,7 @@ export class EnvidoBet {
   public call(teamId: string, call: EnvidoCall): void {
     const opponentTeamId = this.getOpponentTeamId(teamId);
 
-    this.validateCall(call);
-
-    if (
-      this.status === EnvidoStatus.PENDING &&
-      this.respondingTeamId !== teamId
-    ) {
-      throw new Error('It is not your turn to respond');
-    }
+    this.validateCall(teamId, call);
 
     this.rejectedPoints =
       this.calls.length === 0
@@ -132,6 +134,19 @@ export class EnvidoBet {
     this.respondingTeamId = opponentTeamId;
 
     this.status = EnvidoStatus.PENDING;
+  }
+
+  // Devuelve únicamente los cantos que el equipo puede realizar sin mutar la apuesta.
+  public getAvailableCalls(teamId: string): EnvidoCall[] {
+    return Object.values(EnvidoCall).filter((call) => {
+      try {
+        this.validateCall(teamId, call);
+
+        return true;
+      } catch {
+        return false;
+      }
+    });
   }
 
   // Procesa la respuesta del equipo contrario.

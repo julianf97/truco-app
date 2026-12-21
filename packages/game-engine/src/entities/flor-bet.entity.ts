@@ -151,6 +151,19 @@ export class FlorBet {
     this.respondingTeamId = this.getOpponentTeamId(teamId);
   }
 
+  // Devuelve únicamente las subas de Flor válidas para el equipo actual.
+  public getAvailableRaises(teamId: string): FlorCall[] {
+    return Object.values(FlorCall).filter((call) => {
+      try {
+        this.validateRaise(teamId, call);
+
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
   // Procesa la respuesta a una Contraflor
   // o Contraflor al Resto.
   public respond(teamId: string, response: CallResponse): void {

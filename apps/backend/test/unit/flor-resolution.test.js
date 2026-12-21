@@ -56,7 +56,11 @@ describe('flor resolution', () => {
     match.execute(findFlorAction(match, 'user:1', FlorCall.FLOR));
     match.execute(findFlorAction(match, 'user:2', FlorCall.FLOR));
 
-    expect(match.getPrivateState('user:1').availableActions).toEqual([]);
+    expect(
+      match
+        .getPrivateState('user:1')
+        .availableActions.filter((action) => action.type === 'CALL_FLOR'),
+    ).toEqual([]);
     expect(match.getPrivateState('user:2').availableActions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

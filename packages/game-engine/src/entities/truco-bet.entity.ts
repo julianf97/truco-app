@@ -55,6 +55,8 @@ export class TrucoBet {
   // Valida que el canto respete la secuencia
   // y que el equipo tenga derecho a realizarlo.
   private validateCall(teamId: string, call: TrucoCall): void {
+    this.getOpponentTeamId(teamId);
+
     if (this.status === TrucoStatus.REJECTED) {
       throw new Error('The truco was rejected');
     }
@@ -102,6 +104,23 @@ export class TrucoBet {
     this.raisingTeamId = null;
 
     this.status = TrucoStatus.PENDING;
+  }
+
+  // Devuelve el único canto de Truco que el equipo puede realizar ahora.
+  public getAvailableCalls(teamId: string): TrucoCall[] {
+    const nextCall = this.getNextCall();
+
+    if (nextCall === null) {
+      return [];
+    }
+
+    try {
+      this.validateCall(teamId, nextCall);
+
+      return [nextCall];
+    } catch {
+      return [];
+    }
   }
 
   // Procesa la respuesta Quiero o No quiero.
