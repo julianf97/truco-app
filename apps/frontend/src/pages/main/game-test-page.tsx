@@ -50,6 +50,7 @@ function callLabel(call: string | undefined) {
     flor: 'Flor',
     contraflor: 'Contraflor',
     contraflor_al_resto: 'Contraflor al resto',
+    resolve_flor: 'Resolver flor',
   };
   return call ? (labels[call] ?? call.replaceAll('_', ' ')) : 'Canto';
 }

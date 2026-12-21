@@ -329,7 +329,7 @@ export class Match {
       this.events.push({
         type: 'CALL_MADE',
         playerId: action.playerId,
-        call: action.type,
+        call: action.call,
       });
   }
 
@@ -461,10 +461,18 @@ export class Match {
     if (round.getFlorRespondingTeamId() === team.id)
       return this.responses(playerId, 'RESPOND_FLOR');
 
-    if (!round.getDeclaredFlorPlayerIds().includes(playerId))
+    if (!round.hasDeclaredFlor(playerId))
       return [{ type: 'CALL_FLOR', playerId, call: FlorCall.FLOR }];
 
-    return [FlorCall.CONTRAFLOR, FlorCall.CONTRAFLOR_AL_RESTO].map((call) => ({
+    if (round.hasUndeclaredFlor()) return [];
+
+    if (round.getFlorLastCallerTeamId() === team.id) return [];
+
+    return [
+      FlorCall.RESOLVE_FLOR,
+      FlorCall.CONTRAFLOR,
+      FlorCall.CONTRAFLOR_AL_RESTO,
+    ].map((call) => ({
       type: 'CALL_FLOR' as const,
       playerId,
       call,

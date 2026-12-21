@@ -288,7 +288,7 @@ export class Round {
 
   // Indica si todavía existen jugadores
   // que deben declarar su Flor.
-  private hasUndeclaredFlor(): boolean {
+  public hasUndeclaredFlor(): boolean {
     const declaredPlayers = this.florBet.getDeclaredPlayerIds();
 
     return this.getPlayersWithFlor().some(
@@ -367,6 +367,12 @@ export class Round {
   // o Contraflor al Resto.
   public callFlor(playerId: string, call: FlorCall): void {
     this.validateRoundInProgress();
+
+    if (call === FlorCall.RESOLVE_FLOR) {
+      this.resolveSimpleFlor(playerId);
+
+      return;
+    }
 
     if (call === FlorCall.FLOR) {
       this.declareFlor(playerId);
@@ -531,6 +537,16 @@ export class Round {
   // Devuelve el equipo que debe responder a la Flor.
   public getFlorRespondingTeamId(): string | null {
     return this.florBet.getRespondingTeamId();
+  }
+
+  // Indica si un jugador ya declaró Flor en esta mano.
+  public hasDeclaredFlor(playerId: string): boolean {
+    return this.florBet.getDeclaredPlayerIds().includes(playerId);
+  }
+
+  // Devuelve el equipo que realizó el último canto de Flor.
+  public getFlorLastCallerTeamId(): string | null {
+    return this.florBet.getLastCallerTeamId();
   }
 
   // Devuelve los identificadores de los jugadores

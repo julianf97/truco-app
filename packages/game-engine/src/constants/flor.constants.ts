@@ -20,4 +20,5 @@ export const FLOR_ALLOWED_RAISES = {
   [FlorCall.FLOR]: [FlorCall.CONTRAFLOR, FlorCall.CONTRAFLOR_AL_RESTO],
   [FlorCall.CONTRAFLOR]: [FlorCall.CONTRAFLOR_AL_RESTO],
   [FlorCall.CONTRAFLOR_AL_RESTO]: [],
+  [FlorCall.RESOLVE_FLOR]: [],
 } as const;
