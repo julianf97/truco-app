@@ -333,20 +333,15 @@ export class Match {
       });
   }
 
-  // Cierra el conjunto actual cuando todas sus rondas independientes finalizaron.
+  // Finaliza la partida apenas un equipo alcanza el tanteador. El estado
+  // terminal del Match bloquea las subrondas hermanas de Punta y Hacha.
 
   private advanceFinishedRounds(): void {
-    if (!this.activeRounds.every((round) => round.isFinished())) return;
-
-    for (const round of this.activeRounds)
-      this.events.push({
-        type: 'ROUND_FINISHED',
-        winnerTeamId: round.getWinner()?.id ?? null,
-      });
-
     const winner = this.getWinningTeam();
 
     if (winner) {
+      this.emitFinishedRoundEvents();
+
       this.winner = winner;
 
       this.status = MatchStatus.FINISHED;
@@ -356,9 +351,22 @@ export class Match {
       return;
     }
 
+    if (!this.activeRounds.every((round) => round.isFinished())) return;
+
+    this.emitFinishedRoundEvents();
+
     this.dealerIndex = (this.dealerIndex + 1) % this.seats.length;
 
     this.startNextRounds();
+  }
+
+  // Registra las rondas efectivamente resueltas antes de avanzar o cerrar.
+  private emitFinishedRoundEvents(): void {
+    for (const round of this.activeRounds.filter((round) => round.isFinished()))
+      this.events.push({
+        type: 'ROUND_FINISHED',
+        winnerTeamId: round.getWinner()?.id ?? null,
+      });
   }
 
   // Cancela una partida que no haya concluido de manera definitiva.
