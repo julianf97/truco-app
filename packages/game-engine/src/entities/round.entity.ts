@@ -288,7 +288,7 @@ export class Round {
       return [];
     }
 
-    return FlorRules.getPlayersWithFlor(this.players);
+    return FlorRules.getPlayersWithFlor(this.getActivePlayers());
   }
 
   // Indica si al menos uno de los jugadores recibió Flor en esta mano.
@@ -364,7 +364,7 @@ export class Round {
     }
 
     const winningTeam = FlorRules.getWinningTeam(
-      this.players,
+      this.getActivePlayers(),
       this.teamA,
       this.teamB,
     );
@@ -448,7 +448,7 @@ export class Round {
     }
 
     const winningTeam = FlorRules.getWinningTeam(
-      this.players,
+      this.getActivePlayers(),
       this.teamA,
       this.teamB,
     );
@@ -490,7 +490,7 @@ export class Round {
 
     if (status === FlorStatus.ACCEPTED) {
       winningTeam = FlorRules.getWinningTeam(
-        this.players,
+        this.getActivePlayers(),
         this.teamA,
         this.teamB,
       );
@@ -1029,6 +1029,9 @@ export class Round {
     }
 
     this.foldedPlayerIds.add(player.id);
+
+    this.florBet.withdrawPlayer(player.id);
+
     const trick = this.getCurrentTrick();
     trick.removePlayer(player.id);
 
@@ -1038,46 +1041,14 @@ export class Round {
     );
 
     if (!hasActiveTeammate) {
-      if (
-        this.hasPendingTruco() &&
-        this.getTrucoRespondingTeamId() === foldedTeam.id
-      ) {
-        this.trucoBet.respond(foldedTeam.id, CallResponse.NO_QUIERO);
-        this.resolveRejectedTruco();
-        return;
-      }
+      this.resolveLastTeamFold(foldedTeam, trick);
 
-      if (
-        this.hasPendingEnvido() &&
-        this.getEnvidoRespondingTeamId() === foldedTeam.id
-      ) {
-        this.envidoBet.respond(foldedTeam.id, CallResponse.NO_QUIERO);
-        this.resolveEnvido();
-      }
+      return;
+    }
 
-      if (
-        this.hasPendingFlor() &&
-        this.getFlorRespondingTeamId() === foldedTeam.id
-      ) {
-        this.florBet.respond(foldedTeam.id, CallResponse.NO_QUIERO);
-        this.resolveFlor();
-      }
+    this.tryResolveSimpleFlor();
 
-      if (this.status !== RoundStatus.PLAYING) return;
-
-      const winner = this.getOpponentTeam(foldedTeam);
-      const firstTrickWithoutCards =
-        this.tricks.length === 1 && trick.getPlays().length === 0;
-      const envidoPenalty =
-        firstTrickWithoutCards &&
-        this.envidoBet.getStatus() === EnvidoStatus.NOT_STARTED
-          ? 1
-          : 0;
-
-      this.finishRound(
-        winner,
-        this.trucoBet.getAcceptedPoints() + envidoPenalty,
-      );
+    if (this.status !== RoundStatus.PLAYING) {
       return;
     }
 
@@ -1089,6 +1060,49 @@ export class Round {
     if (this.getCurrentPlayer().id === player.id) {
       this.nextTurn();
     }
+  }
+
+  // Resuelve una retirada total del equipo. Un canto pendiente se considera
+  // rechazado y el rival cobra sus puntos; la mano se termina una sola vez.
+  private resolveLastTeamFold(foldedTeam: Team, trick: Trick): void {
+    const winningTeam = this.getOpponentTeam(foldedTeam);
+    const pendingEnvido = this.hasPendingEnvido();
+    const pendingFlor = this.florBet.isPending();
+    const pendingTruco = this.hasPendingTruco();
+
+    let points = 0;
+
+    if (pendingEnvido) {
+      this.envidoBet.rejectDueToFold();
+      points += this.envidoBet.getRejectedPoints();
+    }
+
+    if (pendingFlor) {
+      this.florBet.rejectDueToFold(foldedTeam.id);
+      points += this.florBet.getRejectedPoints();
+    }
+
+    if (pendingTruco) {
+      this.trucoBet.rejectDueToFold();
+      points += this.trucoBet.getRejectedPoints();
+    } else {
+      points += this.trucoBet.getAcceptedPoints();
+    }
+
+    const firstTrickWithoutCards =
+      this.tricks.length === 1 && trick.getPlays().length === 0;
+    const envidoWasAvailable =
+      !pendingEnvido &&
+      !pendingFlor &&
+      !pendingTruco &&
+      this.envidoBet.getStatus() === EnvidoStatus.NOT_STARTED &&
+      !this.hasFlor();
+
+    if (firstTrickWithoutCards && envidoWasAvailable) {
+      points += 1;
+    }
+
+    this.finishRound(winningTeam, points);
   }
 
   // ==========================================

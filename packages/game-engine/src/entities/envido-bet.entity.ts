@@ -176,6 +176,18 @@ export class EnvidoBet {
     this.respondingTeamId = null;
   }
 
+  // Cierra el Envido pendiente cuando el equipo que se va al mazo
+  // ya no conserva jugadores activos para responderlo.
+  public rejectDueToFold(): void {
+    if (this.status !== EnvidoStatus.PENDING) {
+      throw new Error('There is no pending envido');
+    }
+
+    this.status = EnvidoStatus.REJECTED;
+
+    this.respondingTeamId = null;
+  }
+
   // Indica si se cantó Falta Envido durante la apuesta.
   public hasFaltaEnvido(): boolean {
     return this.calls.includes(EnvidoCall.FALTA_ENVIDO);

@@ -193,6 +193,50 @@ export class FlorBet {
     this.respondingTeamId = null;
   }
 
+  // Elimina una Flor declarada por un jugador que se fue al mazo.
+  // Si no quedan declaraciones vigentes, la Flor vuelve a estar disponible
+  // para los jugadores activos que todavía la tengan.
+  public withdrawPlayer(playerId: string): void {
+    if (!this.declaredPlayers.delete(playerId)) {
+      return;
+    }
+
+    if (
+      this.declaredPlayers.size === 0 &&
+      this.status === FlorStatus.PENDING
+    ) {
+      this.calls = [];
+
+      this.status = FlorStatus.NOT_STARTED;
+
+      this.lastCallerTeamId = null;
+
+      this.respondingTeamId = null;
+
+      this.acceptedPoints = 0;
+
+      this.rejectedPoints = 0;
+    }
+  }
+
+  // Cierra la Flor pendiente cuando un equipo se queda sin jugadores activos.
+  public rejectDueToFold(foldedTeamId: string): void {
+    const winningTeamId = this.getOpponentTeamId(foldedTeamId);
+
+    if (this.status !== FlorStatus.PENDING) {
+      throw new Error('There is no pending flor');
+    }
+
+    if (this.getLastCall() === FlorCall.FLOR) {
+      this.rejectedPoints =
+        this.getTeamFlorCount(winningTeamId) * FLOR_INITIAL_POINTS;
+    }
+
+    this.status = FlorStatus.REJECTED;
+
+    this.respondingTeamId = null;
+  }
+
   // Resuelve una Flor simple sin aumentos de apuesta.
   // Calcula los puntos según las flores del equipo ganador.
   public resolveSimpleFlor(winningTeamId: string): void {

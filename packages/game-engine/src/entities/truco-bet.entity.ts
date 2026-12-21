@@ -165,6 +165,20 @@ export class TrucoBet {
     this.respondingTeamId = null;
   }
 
+  // Cierra el Truco pendiente cuando el equipo que se va al mazo
+  // ya no conserva jugadores activos para responderlo.
+  public rejectDueToFold(): void {
+    if (this.status !== TrucoStatus.PENDING) {
+      throw new Error('There is no pending truco');
+    }
+
+    this.status = TrucoStatus.REJECTED;
+
+    this.respondingTeamId = null;
+
+    this.raisingTeamId = null;
+  }
+
   // Devuelve el último canto realizado.
   public getLastCall(): TrucoCall | null {
     return this.calls[this.calls.length - 1] ?? null;
