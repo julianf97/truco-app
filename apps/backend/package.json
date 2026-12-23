@@ -9,6 +9,7 @@
     "build": "node --eval \"console.log('Backend JavaScript: no build step required.')\"",
     "lint": "eslint .",
     "test": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand",
+    "test:db-integration": "node test/run-db-integration-tests.js",
     "db:create": "node src/db/scripts/create-database.js",
     "db:schema": "node src/db/scripts/create-schema.js",
     "db:setup": "npm run db:create && npm run db:schema && npm run db:sync",

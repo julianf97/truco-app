@@ -247,20 +247,24 @@ async function rebuildRuntime(
     );
   }
 
-  const [actions, matchPlayers, matchTeams, snapshot] = await Promise.all([
-    MatchAction.findAll({
-      where: { matchId },
-      order: [['sequenceNumber', 'ASC']],
-      transaction,
-    }),
-    MatchPlayer.findAll({ where: { matchId }, transaction }),
-    MatchTeam.findAll({ where: { matchId }, transaction }),
-    MatchSnapshot.scope('withState').findOne({
-      where: { matchId },
-      order: [['sequenceNumber', 'DESC']],
-      transaction,
-    }),
-  ]);
+  // A Sequelize transaction uses one pg client. Query it sequentially so the
+  // recovery path remains compatible with pg versions that reject concurrent
+  // client.query calls.
+  const actions = await MatchAction.findAll({
+    where: { matchId },
+    order: [['sequenceNumber', 'ASC']],
+    transaction,
+  });
+  const matchPlayers = await MatchPlayer.findAll({
+    where: { matchId },
+    transaction,
+  });
+  const matchTeams = await MatchTeam.findAll({ where: { matchId }, transaction });
+  const snapshot = await MatchSnapshot.scope('withState').findOne({
+    where: { matchId },
+    order: [['sequenceNumber', 'DESC']],
+    transaction,
+  });
   const engine = createEngine(match, matchTeams, matchPlayers);
   const playersById = new Map(
     matchPlayers.map((player) => [player.id, player]),
