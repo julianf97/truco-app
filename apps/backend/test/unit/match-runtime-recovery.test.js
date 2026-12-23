@@ -69,12 +69,21 @@ function createSeededRandom(seed) {
   };
 }
 
-function createEngine({ seed, florEnabled = false }) {
+function playerIds(playersPerTeam) {
+  return Array.from(
+    { length: playersPerTeam * 2 },
+    (_, index) => `user:${index + 1}`,
+  );
+}
+
+function createEngine({ seed, florEnabled = false, playersPerTeam = 1 }) {
   const teamOne = new Team('team:1', 'Equipo 1');
   const teamTwo = new Team('team:2', 'Equipo 2');
 
-  teamOne.addPlayer(new Player('user:1', 'Uno'));
-  teamTwo.addPlayer(new Player('user:2', 'Dos'));
+  for (let index = 0; index < playersPerTeam; index += 1) {
+    teamOne.addPlayer(new Player(`user:${index * 2 + 1}`, `Uno ${index + 1}`));
+    teamTwo.addPlayer(new Player(`user:${index * 2 + 2}`, `Dos ${index + 1}`));
+  }
 
   const engine = new EngineMatch('match:1', teamOne, teamTwo, {
     targetScore: 15,
@@ -89,8 +98,13 @@ function createEngine({ seed, florEnabled = false }) {
   return engine;
 }
 
-function executeAvailableAction(engine, type, matcher = () => true) {
-  const action = ['user:1', 'user:2']
+function executeAvailableAction(
+  engine,
+  type,
+  matcher = () => true,
+  playersPerTeam = 1,
+) {
+  const action = playerIds(playersPerTeam)
     .flatMap((playerId) => engine.getPrivateState(playerId).availableActions)
     .find((candidate) => candidate.type === type && matcher(candidate));
 
@@ -213,6 +227,24 @@ function buildRecoveryCases() {
   addCase('fold', { seed: 123 }, [
     (engine) => executeAvailableAction(engine, 'FOLD'),
   ]);
+  addCase('2 vs 2 fold', { seed: 123, playersPerTeam: 2 }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'FOLD',
+        (action) => action.playerId === 'user:1',
+        2,
+      ),
+  ]);
+  addCase('3 vs 3 fold', { seed: 123, playersPerTeam: 3 }, [
+    (engine) =>
+      executeAvailableAction(
+        engine,
+        'FOLD',
+        (action) => action.playerId === 'user:1',
+        3,
+      ),
+  ]);
 
   return cases;
 }
@@ -232,6 +264,23 @@ function normalizeJsonb(value) {
 }
 
 function setFixture(recoveryCase) {
+  const playersPerTeam = recoveryCase.options.playersPerTeam ?? 1;
+  const matchPlayers = Array.from(
+    { length: playersPerTeam * 2 },
+    (_, index) => {
+      const userId = index + 1;
+      const teamNumber = userId % 2 === 1 ? 1 : 2;
+
+      return {
+        id: userId,
+        matchId: 1,
+        matchTeamId: teamNumber,
+        userId,
+        enginePlayerId: `user:${userId}`,
+        seatPosition: userId,
+      };
+    },
+  );
   fixture = {
     match: {
       id: 1,
@@ -239,7 +288,7 @@ function setFixture(recoveryCase) {
       status: 'in_progress',
       stateVersion: recoveryCase.actions.length + 1,
       engineSeed: recoveryCase.options.seed,
-      playerCount: 2,
+      playerCount: playersPerTeam * 2,
       targetScore: 15,
       florEnabled: recoveryCase.options.florEnabled ?? false,
       puntaYHachaEnabled: false,
@@ -248,24 +297,7 @@ function setFixture(recoveryCase) {
       { id: 1, matchId: 1, teamNumber: 1, engineTeamId: 'team:1' },
       { id: 2, matchId: 1, teamNumber: 2, engineTeamId: 'team:2' },
     ],
-    matchPlayers: [
-      {
-        id: 1,
-        matchId: 1,
-        matchTeamId: 1,
-        userId: 1,
-        enginePlayerId: 'user:1',
-        seatPosition: 1,
-      },
-      {
-        id: 2,
-        matchId: 1,
-        matchTeamId: 2,
-        userId: 2,
-        enginePlayerId: 'user:2',
-        seatPosition: 2,
-      },
-    ],
+    matchPlayers,
     actions: recoveryCase.actions.map((action, index) => ({
       ...action,
       sequenceNumber: index + 1,
@@ -286,5 +318,24 @@ describe('match runtime recovery', () => {
       ...recoveryCase.expectedPrivateState,
       stateVersion: recoveryCase.actions.length + 1,
     });
+  });
+
+  test('does not expose a stale runtime when its persisted roster is corrupted', async () => {
+    const recoveryCase = buildRecoveryCases().at(0);
+    if (!recoveryCase) throw new Error('The recovery fixture is empty.');
+    setFixture(recoveryCase);
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await restoreActiveMatchRuntimes();
+    fixture.matchPlayers[1].seatPosition = fixture.matchPlayers[0].seatPosition;
+
+    await restoreActiveMatchRuntimes();
+
+    await expect(getMatchState(1, 1)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'MATCH_RUNTIME_UNAVAILABLE',
+    });
+
+    errorSpy.mockRestore();
   });
 });

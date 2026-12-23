@@ -358,6 +358,7 @@ export async function restoreActiveMatchRuntimes() {
         error instanceof Error
           ? error.message
           : 'No se pudo recuperar la partida.';
+      runtimes.delete(match.id);
       unavailableRuntimes.set(match.id, message);
       console.error(`Could not recover match runtime ${match.id}:`, message);
     }
