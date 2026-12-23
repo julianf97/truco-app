@@ -179,8 +179,22 @@ function createFixture({ persisted = false } = {}) {
   const userId = Number(playerId.replace('user:', ''));
   const clientActionId = '8d9d4258-df43-4fbf-8115-ca944cf710d6';
   const matchPlayers = [
-    { id: 1, matchId: 1, userId: 1, enginePlayerId: 'user:1' },
-    { id: 2, matchId: 1, userId: 2, enginePlayerId: 'user:2' },
+    {
+      id: 1,
+      matchId: 1,
+      matchTeamId: 1,
+      userId: 1,
+      enginePlayerId: 'user:1',
+      seatPosition: 1,
+    },
+    {
+      id: 2,
+      matchId: 1,
+      matchTeamId: 2,
+      userId: 2,
+      enginePlayerId: 'user:2',
+      seatPosition: 2,
+    },
   ];
   const actor = matchPlayers.find((player) => player.userId === userId);
 
@@ -192,6 +206,9 @@ function createFixture({ persisted = false } = {}) {
       stateVersion: persisted ? 2 : 1,
       engineSeed,
       playerCount: 2,
+      targetScore: 15,
+      florEnabled: false,
+      puntaYHachaEnabled: false,
       update: jest.fn(async (values) => Object.assign(fixture.match, values)),
     },
     room: {
@@ -216,8 +233,8 @@ function createFixture({ persisted = false } = {}) {
     ],
     matchPlayers,
     matchTeams: [
-      { engineTeamId: 'team:1', update: jest.fn() },
-      { engineTeamId: 'team:2', update: jest.fn() },
+      { id: 1, teamNumber: 1, engineTeamId: 'team:1', update: jest.fn() },
+      { id: 2, teamNumber: 2, engineTeamId: 'team:2', update: jest.fn() },
     ],
     rounds: new Map(),
     actions: persisted

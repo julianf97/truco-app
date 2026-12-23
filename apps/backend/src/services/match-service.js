@@ -58,22 +58,78 @@ function createSeededRandom(seed) {
   };
 }
 
-function createEngine(match, room, roomPlayers, { retainInitialEvents = false } = {}) {
+function createEngine(
+  match,
+  matchTeams,
+  matchPlayers,
+  { retainInitialEvents = false } = {},
+) {
   if (!Number.isInteger(match.engineSeed))
     throw new Error('This match has no deterministic engine seed.');
-  const teamOne = new Team('team:1', 'Equipo 1');
-  const teamTwo = new Team('team:2', 'Equipo 2');
-  for (const participation of roomPlayers) {
-    const player = new Player(
-      enginePlayerId(participation.userId),
-      participation.user.username,
-    );
-    (participation.teamNumber === 1 ? teamOne : teamTwo).addPlayer(player);
+  if (matchTeams.length !== 2 || matchPlayers.length !== match.playerCount) {
+    throw new Error('The persisted match roster is incomplete.');
   }
-  const engine = new EngineMatch(engineMatchId(match.id), teamOne, teamTwo, {
-    targetScore: room.targetScore,
-    florEnabled: room.florEnabled,
-    puntaYHachaEnabled: room.puntaYHachaEnabled,
+
+  const engineTeams = new Map();
+  const teamNumbers = new Set();
+  for (const matchTeam of matchTeams) {
+    if (
+      !Number.isInteger(matchTeam.teamNumber) ||
+      !matchTeam.engineTeamId ||
+      teamNumbers.has(matchTeam.teamNumber)
+    ) {
+      throw new Error('The persisted match team is invalid.');
+    }
+    if (engineTeams.has(matchTeam.id)) {
+      throw new Error('The persisted match contains duplicate teams.');
+    }
+    engineTeams.set(
+      matchTeam.id,
+      new Team(matchTeam.engineTeamId, `Equipo ${matchTeam.teamNumber}`),
+    );
+    teamNumbers.add(matchTeam.teamNumber);
+  }
+
+  const orderedPlayers = [...matchPlayers].sort(
+    (first, second) => first.seatPosition - second.seatPosition,
+  );
+  const seats = new Set();
+  const enginePlayerIds = new Set();
+  for (const matchPlayer of orderedPlayers) {
+    const team = engineTeams.get(matchPlayer.matchTeamId);
+    if (
+      !team ||
+      !Number.isInteger(matchPlayer.seatPosition) ||
+      seats.has(matchPlayer.seatPosition) ||
+      !matchPlayer.enginePlayerId ||
+      enginePlayerIds.has(matchPlayer.enginePlayerId)
+    ) {
+      throw new Error('The persisted match player is invalid.');
+    }
+    seats.add(matchPlayer.seatPosition);
+    enginePlayerIds.add(matchPlayer.enginePlayerId);
+    team.addPlayer(
+      new Player(matchPlayer.enginePlayerId, `Jugador ${matchPlayer.userId}`),
+    );
+  }
+
+  const teamOne = matchTeams.find((team) => team.teamNumber === 1);
+  const teamTwo = matchTeams.find((team) => team.teamNumber === 2);
+  const engineTeamOne = teamOne ? engineTeams.get(teamOne.id) : null;
+  const engineTeamTwo = teamTwo ? engineTeams.get(teamTwo.id) : null;
+  if (
+    !engineTeamOne ||
+    !engineTeamTwo ||
+    engineTeamOne.getPlayerCount() === 0 ||
+    engineTeamTwo.getPlayerCount() === 0
+  ) {
+    throw new Error('The persisted match roster has an empty team.');
+  }
+
+  const engine = new EngineMatch(engineMatchId(match.id), engineTeamOne, engineTeamTwo, {
+    targetScore: match.targetScore,
+    florEnabled: match.florEnabled,
+    puntaYHachaEnabled: match.puntaYHachaEnabled,
     random: createSeededRandom(match.engineSeed),
   });
   engine.start();
@@ -191,31 +247,21 @@ async function rebuildRuntime(
     );
   }
 
-  const room = await Room.findByPk(match.roomId, { transaction });
-  if (!room) throw new Error('La mesa original de esta partida ya no existe.');
-  const roomPlayers = await RoomPlayer.findAll({
-    where: { roomId: room.id },
-    include: [{ model: User, as: 'user', attributes: ['id', 'username'] }],
-    order: [['seatPosition', 'ASC']],
-    transaction,
-  });
-  if (roomPlayers.length !== match.playerCount)
-    throw new Error('Los jugadores persistidos no coinciden con esta partida.');
-
-  const engine = createEngine(match, room, roomPlayers);
-  const [actions, matchPlayers, snapshot] = await Promise.all([
+  const [actions, matchPlayers, matchTeams, snapshot] = await Promise.all([
     MatchAction.findAll({
       where: { matchId },
       order: [['sequenceNumber', 'ASC']],
       transaction,
     }),
     MatchPlayer.findAll({ where: { matchId }, transaction }),
+    MatchTeam.findAll({ where: { matchId }, transaction }),
     MatchSnapshot.scope('withState').findOne({
       where: { matchId },
       order: [['sequenceNumber', 'DESC']],
       transaction,
     }),
   ]);
+  const engine = createEngine(match, matchTeams, matchPlayers);
   const playersById = new Map(
     matchPlayers.map((player) => [player.id, player]),
   );
@@ -538,7 +584,7 @@ export async function startRoom(roomId, ownerId) {
         { transaction },
       ),
     ]);
-    await Promise.all(
+    const matchPlayers = await Promise.all(
       players.map((player) =>
         MatchPlayer.create(
           {
@@ -552,7 +598,7 @@ export async function startRoom(roomId, ownerId) {
         ),
       ),
     );
-    const engine = createEngine(match, room, players, {
+    const engine = createEngine(match, [teamOne, teamTwo], matchPlayers, {
       retainInitialEvents: true,
     });
     const initialEvents = engine.drainEvents();

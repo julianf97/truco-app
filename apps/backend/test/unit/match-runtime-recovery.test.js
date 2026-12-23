@@ -21,11 +21,18 @@ const MatchSnapshot = {
     findOne: jest.fn(async () => fixture.snapshot),
   })),
 };
+const MatchTeam = {
+  findAll: jest.fn(async () => fixture.matchTeams),
+};
 const Room = {
-  findByPk: jest.fn(async () => fixture.room),
+  findByPk: jest.fn(() => {
+    throw new Error('Runtime recovery must not read the room.');
+  }),
 };
 const RoomPlayer = {
-  findAll: jest.fn(async () => fixture.roomPlayers),
+  findAll: jest.fn(() => {
+    throw new Error('Runtime recovery must not read room players.');
+  }),
 };
 
 jest.unstable_mockModule('../../src/models/index.js', () => ({
@@ -35,7 +42,7 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
   MatchPlayer,
   MatchRound: {},
   MatchSnapshot,
-  MatchTeam: {},
+  MatchTeam,
   Room,
   RoomPlayer,
   User: {},
@@ -233,30 +240,31 @@ function setFixture(recoveryCase) {
       stateVersion: recoveryCase.actions.length + 1,
       engineSeed: recoveryCase.options.seed,
       playerCount: 2,
-    },
-    room: {
-      id: 1,
       targetScore: 15,
       florEnabled: recoveryCase.options.florEnabled ?? false,
       puntaYHachaEnabled: false,
     },
-    roomPlayers: [
-      {
-        userId: 1,
-        teamNumber: 1,
-        seatPosition: 1,
-        user: { id: 1, username: 'Uno' },
-      },
-      {
-        userId: 2,
-        teamNumber: 2,
-        seatPosition: 2,
-        user: { id: 2, username: 'Dos' },
-      },
+    matchTeams: [
+      { id: 1, matchId: 1, teamNumber: 1, engineTeamId: 'team:1' },
+      { id: 2, matchId: 1, teamNumber: 2, engineTeamId: 'team:2' },
     ],
     matchPlayers: [
-      { id: 1, userId: 1, enginePlayerId: 'user:1' },
-      { id: 2, userId: 2, enginePlayerId: 'user:2' },
+      {
+        id: 1,
+        matchId: 1,
+        matchTeamId: 1,
+        userId: 1,
+        enginePlayerId: 'user:1',
+        seatPosition: 1,
+      },
+      {
+        id: 2,
+        matchId: 1,
+        matchTeamId: 2,
+        userId: 2,
+        enginePlayerId: 'user:2',
+        seatPosition: 2,
+      },
     ],
     actions: recoveryCase.actions.map((action, index) => ({
       ...action,
