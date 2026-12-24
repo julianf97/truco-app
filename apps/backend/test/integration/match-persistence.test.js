@@ -26,12 +26,10 @@ import {
   startRoom,
 } from '../../src/services/match-service.js';
 
-const replicaOne = await import(
-  '../../src/services/match-service.js?replica=one',
-);
-const replicaTwo = await import(
-  '../../src/services/match-service.js?replica=two',
-);
+const replicaOne =
+  await import('../../src/services/match-service.js?replica=one');
+const replicaTwo =
+  await import('../../src/services/match-service.js?replica=two');
 
 const runDatabaseTests = process.env.RUN_DB_INTEGRATION_TESTS === 'true';
 const describeDatabase = runDatabaseTests ? describe : describe.skip;
@@ -107,10 +105,14 @@ async function createStartedMatch() {
 describeDatabase('match action persistence', () => {
   beforeAll(async () => {
     if (process.env.DB_USE_TEST_SCHEMA !== 'true') {
-      throw new Error('Database integration tests require DB_USE_TEST_SCHEMA=true.');
+      throw new Error(
+        'Database integration tests require DB_USE_TEST_SCHEMA=true.',
+      );
     }
     if (schema === primarySchema) {
-      throw new Error('Database integration tests require an isolated test schema.');
+      throw new Error(
+        'Database integration tests require an isolated test schema.',
+      );
     }
 
     await sequelize.authenticate();
@@ -156,6 +158,7 @@ describeDatabase('match action persistence', () => {
     });
 
     expect(state.stateVersion).toBe(2);
+    expect(state.eventSequence).toBe(actionEvents.at(-1)?.sequenceNumber);
     expect(match?.stateVersion).toBe(2);
     expect(actions).toHaveLength(1);
     expect(actions[0]).toMatchObject({
@@ -263,10 +266,15 @@ describeDatabase('match action persistence', () => {
       MatchSnapshot.count({ where: { matchId: fixture.matchId } }),
     ]);
 
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
     expect(rejected).toMatchObject({
       status: 'rejected',
-      reason: expect.objectContaining({ code: 'MATCH_CONFLICT', statusCode: 409 }),
+      reason: expect.objectContaining({
+        code: 'MATCH_CONFLICT',
+        statusCode: 409,
+      }),
     });
     expect(match?.stateVersion).toBe(2);
     expect(actionCount).toBe(1);
@@ -295,7 +303,9 @@ describeDatabase('match action persistence', () => {
       MatchSnapshot.count({ where: { matchId: fixture.matchId } }),
     ]);
 
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
     expect(rejected).toMatchObject({
       status: 'rejected',
       reason: expect.objectContaining({

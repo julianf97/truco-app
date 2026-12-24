@@ -1,7 +1,8 @@
 import { ArrowLeft, LoaderCircle, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/http-client.js';
 import {
+  createClientActionId,
   executeGameAction,
   getGameState,
   type GameAction,
@@ -72,6 +73,14 @@ function errorMessage(error: unknown) {
   return error instanceof ApiError || error instanceof Error
     ? error.message
     : 'No se pudo completar la operación.';
+}
+
+function actionKey(action: GameAction) {
+  return `${action.type}-${action.cardIndex ?? action.call ?? action.response ?? ''}`;
+}
+
+function isNewerOrEqualState(current: GameState | null, next: GameState) {
+  return current === null || next.stateVersion >= current.stateVersion;
 }
 
 function isResponseAction(action: GameAction) {
@@ -218,19 +227,32 @@ export default function GameTestPage({
   const [loading, setLoading] = useState(!initialState);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const clientActionIds = useRef(new Map<string, string>());
+  const actionInFlight = useRef(false);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await getGameState(matchId);
-      setState(response.state);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setLoading(false);
-    }
-  }, [matchId]);
+  const applyConfirmedState = useCallback((next: GameState) => {
+    setState((current) =>
+      isNewerOrEqualState(current, next) ? next : current,
+    );
+  }, []);
+
+  const refresh = useCallback(
+    async ({ preserveError = false } = {}): Promise<GameState | null> => {
+      setLoading(true);
+      if (!preserveError) setError(null);
+      try {
+        const response = await getGameState(matchId);
+        applyConfirmedState(response.state);
+        return response.state;
+      } catch (cause) {
+        setError(errorMessage(cause));
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyConfirmedState, matchId],
+  );
 
   useEffect(() => {
     void refresh();
@@ -315,24 +337,48 @@ export default function GameTestPage({
       : 'Esperando jugada del rival';
 
   const submitAction = async (action: GameAction) => {
+    if (actionInFlight.current || pendingAction) return;
     if (!state || !Number.isInteger(state.stateVersion)) {
-      setError('No se pudo determinar la version actual de la partida. Actualiza el estado.');
+      setError(
+        'No se pudo determinar la versión actual de la partida. Actualizá el estado.',
+      );
       return;
     }
 
-    const key = `${action.type}-${action.cardIndex ?? action.call ?? action.response ?? ''}`;
+    const key = actionKey(action);
+    const requestKey = `${String(state.stateVersion)}:${key}`;
+    const clientActionId =
+      clientActionIds.current.get(requestKey) ?? createClientActionId();
+    clientActionIds.current.set(requestKey, clientActionId);
+    actionInFlight.current = true;
     setPendingAction(key);
     setError(null);
     try {
       const response = await executeGameAction(
         matchId,
+        clientActionId,
         state.stateVersion,
         action,
       );
-      setState(response.state);
+      clientActionIds.current.clear();
+      applyConfirmedState(response.state);
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (
+        cause instanceof ApiError &&
+        cause.code === 'MATCH_STATE_VERSION_CONFLICT'
+      ) {
+        clientActionIds.current.clear();
+        const refreshedState = await refresh({ preserveError: true });
+        setError(
+          refreshedState
+            ? 'La partida cambió mientras enviabas la jugada. Actualizamos la mesa con el estado confirmado.'
+            : 'La partida cambió mientras enviabas la jugada. No se pudo actualizar el estado.',
+        );
+      } else {
+        setError(errorMessage(cause));
+      }
     } finally {
+      actionInFlight.current = false;
       setPendingAction(null);
     }
   };
@@ -360,7 +406,7 @@ export default function GameTestPage({
         <button
           type="button"
           onClick={() => void refresh()}
-          disabled={loading}
+          disabled={loading || pendingAction !== null}
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#0a604d] bg-[#f7f4ee] px-4 text-sm font-bold text-[#075344] disabled:opacity-60"
         >
           <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
@@ -489,7 +535,7 @@ export default function GameTestPage({
                   type: 'PLAY_CARD',
                   cardIndex: index,
                 };
-                const key = `PLAY_CARD-${String(index)}`;
+                const key = actionKey(action);
                 return (
                   <PlayingCard
                     key={`${card.suit}-${String(card.value)}-${String(index)}`}
@@ -651,7 +697,7 @@ export default function GameTestPage({
         ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           {responseActions.map((action, index) => {
-            const key = `${action.type}-${action.response ?? ''}`;
+            const key = actionKey(action);
             return (
               <button
                 key={`${key}-${index}`}
@@ -665,7 +711,7 @@ export default function GameTestPage({
             );
           })}
           {callActions.map((action, index) => {
-            const key = `${action.type}-${action.call ?? ''}`;
+            const key = actionKey(action);
             return (
               <button
                 key={`${key}-${index}`}

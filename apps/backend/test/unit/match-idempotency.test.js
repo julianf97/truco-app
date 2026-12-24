@@ -125,9 +125,8 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
 }));
 jest.unstable_mockModule('../../src/db/index.js', () => ({ sequelize }));
 
-const { executeAction, startRoom } = await import(
-  '../../src/services/match-service.js'
-);
+const { executeAction, startRoom } =
+  await import('../../src/services/match-service.js');
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -169,7 +168,9 @@ function createFixture({ persisted = false } = {}) {
     .find((action) => action.type === 'FOLD');
 
   if (!initialAction) {
-    throw new Error('The idempotency fixture requires an available FOLD action.');
+    throw new Error(
+      'The idempotency fixture requires an available FOLD action.',
+    );
   }
 
   engine.execute(initialAction);
@@ -265,7 +266,10 @@ function createFixture({ persisted = false } = {}) {
   };
 }
 
-function executeRequest(command = fixture.request.command, userId = fixture.request.userId) {
+function executeRequest(
+  command = fixture.request.command,
+  userId = fixture.request.userId,
+) {
   return executeAction(fixture.request.matchId, userId, command);
 }
 
@@ -291,6 +295,7 @@ describe('match action idempotency', () => {
     expect(response).toEqual({
       ...fixture.expectedState,
       stateVersion: 2,
+      eventSequence: 0,
     });
     expect(MatchAction.create).not.toHaveBeenCalled();
     expect(MatchSnapshot.create).not.toHaveBeenCalled();
@@ -421,6 +426,7 @@ describe('match action idempotency', () => {
     await expect(executeRequest()).resolves.toEqual({
       ...fixture.expectedState,
       stateVersion: 2,
+      eventSequence: 0,
     });
 
     expect(MatchAction.create).toHaveBeenCalledTimes(1);

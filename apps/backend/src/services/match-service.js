@@ -126,12 +126,17 @@ function createEngine(
     throw new Error('The persisted match roster has an empty team.');
   }
 
-  const engine = new EngineMatch(engineMatchId(match.id), engineTeamOne, engineTeamTwo, {
-    targetScore: match.targetScore,
-    florEnabled: match.florEnabled,
-    puntaYHachaEnabled: match.puntaYHachaEnabled,
-    random: createSeededRandom(match.engineSeed),
-  });
+  const engine = new EngineMatch(
+    engineMatchId(match.id),
+    engineTeamOne,
+    engineTeamTwo,
+    {
+      targetScore: match.targetScore,
+      florEnabled: match.florEnabled,
+      puntaYHachaEnabled: match.puntaYHachaEnabled,
+      random: createSeededRandom(match.engineSeed),
+    },
+  );
   engine.start();
   if (!retainInitialEvents) engine.drainEvents();
   return engine;
@@ -160,7 +165,9 @@ function assertMatchingClientAction(existing, matchPlayer, action) {
     existing.actionType !== action.type ||
     !sameState(existing.payload, action)
   ) {
-    throw conflict('The client action id is already assigned to another action.');
+    throw conflict(
+      'The client action id is already assigned to another action.',
+    );
   }
 }
 
@@ -192,6 +199,7 @@ async function findConfirmedClientAction(
       engine: await rebuildRuntime(matchId, transaction, match),
       enginePlayerId: matchPlayer.enginePlayerId,
       stateVersion: match.stateVersion,
+      eventSequence: await getLastPersistedEventSequence(matchId, transaction),
     },
   };
 }
@@ -203,7 +211,17 @@ function publishConfirmedRuntime(matchId, confirmed) {
   return {
     ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
     stateVersion: confirmed.stateVersion,
+    eventSequence: confirmed.eventSequence,
   };
+}
+
+async function getLastPersistedEventSequence(matchId, transaction) {
+  return (
+    (await MatchEvent.max('sequenceNumber', {
+      where: { matchId },
+      transaction,
+    })) ?? 0
+  );
 }
 
 async function recoverUniqueClientAction(
@@ -259,7 +277,10 @@ async function rebuildRuntime(
     where: { matchId },
     transaction,
   });
-  const matchTeams = await MatchTeam.findAll({ where: { matchId }, transaction });
+  const matchTeams = await MatchTeam.findAll({
+    where: { matchId },
+    transaction,
+  });
   const snapshot = await MatchSnapshot.scope('withState').findOne({
     where: { matchId },
     order: [['sequenceNumber', 'DESC']],
@@ -309,7 +330,9 @@ async function synchronizePersistedActionRounds(
   for (const [actionId, roundNumber] of actionRoundNumbers) {
     const round = roundsByNumber.get(roundNumber);
     if (!round) {
-      throw new Error('A persisted action cannot resolve its historical round.');
+      throw new Error(
+        'A persisted action cannot resolve its historical round.',
+      );
     }
     await MatchAction.update(
       { matchRoundId: round.id },
@@ -414,12 +437,13 @@ async function synchronizeProjection(match, engine, transaction) {
     const timestamps = {
       startedAt: existingRound?.startedAt ?? now,
       finishedAt:
-        round.status === 'finished'
-          ? (existingRound?.finishedAt ?? now)
-          : null,
+        round.status === 'finished' ? (existingRound?.finishedAt ?? now) : null,
     };
     const persistedRound = existingRound
-      ? await existingRound.update({ ...values, ...timestamps }, { transaction })
+      ? await existingRound.update(
+          { ...values, ...timestamps },
+          { transaction },
+        )
       : await MatchRound.create(
           { matchId: match.id, roundNumber, ...values, ...timestamps },
           { transaction },
@@ -443,9 +467,10 @@ async function synchronizeProjection(match, engine, transaction) {
 }
 
 async function privateState(matchId, userId) {
-  const [match, matchPlayer] = await Promise.all([
+  const [match, matchPlayer, eventSequence] = await Promise.all([
     Match.findByPk(matchId, { attributes: ['id', 'stateVersion'] }),
     MatchPlayer.findOne({ where: { matchId, userId } }),
+    getLastPersistedEventSequence(matchId),
   ]);
   if (!match) throw notFound('Match');
   if (!matchPlayer) throw forbidden();
@@ -453,6 +478,7 @@ async function privateState(matchId, userId) {
   return {
     ...getRuntime(matchId).getPrivateState(matchPlayer.enginePlayerId),
     stateVersion: match.stateVersion,
+    eventSequence,
   };
 }
 
@@ -624,12 +650,17 @@ export async function startRoom(roomId, ownerId) {
       events: initialEvents,
       transaction,
     });
+    const eventSequence = await getLastPersistedEventSequence(
+      match.id,
+      transaction,
+    );
     await room.update({ status: ROOM_STATUSES.PLAYING }, { transaction });
     return {
       matchId: match.id,
       state: {
         ...engine.getPrivateState(enginePlayerId(ownerId)),
         stateVersion: match.stateVersion,
+        eventSequence,
       },
       engine,
     };
@@ -683,7 +714,10 @@ export async function executeAction(
           match,
           actionRoundNumbers,
         );
-        const serverAction = { ...action, playerId: matchPlayer.enginePlayerId };
+        const serverAction = {
+          ...action,
+          playerId: matchPlayer.enginePlayerId,
+        };
         const activeRoundNumber = engine.getActiveRoundNumberForPlayer(
           matchPlayer.enginePlayerId,
         );
@@ -754,6 +788,10 @@ export async function executeAction(
           engine,
           enginePlayerId: matchPlayer.enginePlayerId,
           stateVersion: nextStateVersion,
+          eventSequence: await getLastPersistedEventSequence(
+            matchId,
+            transaction,
+          ),
         };
       });
     } catch (error) {

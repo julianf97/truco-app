@@ -38,7 +38,9 @@ const RoomPlayer = {
 jest.unstable_mockModule('../../src/models/index.js', () => ({
   Match,
   MatchAction,
-  MatchEvent: {},
+  MatchEvent: {
+    max: jest.fn(async () => 0),
+  },
   MatchPlayer,
   MatchRound: {},
   MatchSnapshot,
@@ -51,9 +53,8 @@ jest.unstable_mockModule('../../src/db/index.js', () => ({
   sequelize: {},
 }));
 
-const { getMatchState, restoreActiveMatchRuntimes } = await import(
-  '../../src/services/match-service.js'
-);
+const { getMatchState, restoreActiveMatchRuntimes } =
+  await import('../../src/services/match-service.js');
 
 function createSeededRandom(seed) {
   let state = seed >>> 0;
@@ -317,6 +318,7 @@ describe('match runtime recovery', () => {
     await expect(getMatchState(1, 1)).resolves.toEqual({
       ...recoveryCase.expectedPrivateState,
       stateVersion: recoveryCase.actions.length + 1,
+      eventSequence: 0,
     });
   });
 
