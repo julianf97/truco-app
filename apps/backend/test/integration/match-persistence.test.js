@@ -20,7 +20,18 @@ import {
   RoomPlayer,
   User,
 } from '../../src/models/index.js';
-import { executeAction, getMatchState, startRoom } from '../../src/services/match-service.js';
+import {
+  executeAction,
+  getMatchState,
+  startRoom,
+} from '../../src/services/match-service.js';
+
+const replicaOne = await import(
+  '../../src/services/match-service.js?replica=one',
+);
+const replicaTwo = await import(
+  '../../src/services/match-service.js?replica=two',
+);
 
 const runDatabaseTests = process.env.RUN_DB_INTEGRATION_TESTS === 'true';
 const describeDatabase = runDatabaseTests ? describe : describe.skip;
@@ -68,18 +79,28 @@ async function createStartedMatch() {
   ]);
 
   const started = await startRoom(room.id, owner.id);
-  const action = started.state.availableActions.find(
+  const foldAction = started.state.availableActions.find(
     (candidate) => candidate.type === 'FOLD',
   );
-  if (!action) throw new Error('The started match did not expose FOLD.');
+  const trucoAction = started.state.availableActions.find(
+    (candidate) =>
+      candidate.type === 'CALL_TRUCO' && candidate.call === 'truco',
+  );
+  if (!foldAction || !trucoAction) {
+    throw new Error('The started match did not expose the required actions.');
+  }
 
-  const payload = { ...action };
-  delete payload.playerId;
+  const withoutPlayerId = (action) => {
+    const payload = { ...action };
+    delete payload.playerId;
+    return payload;
+  };
   return {
     matchId: started.matchId,
     ownerId: owner.id,
     stateVersion: started.state.stateVersion,
-    action: payload,
+    foldAction: withoutPlayerId(foldAction),
+    trucoAction: withoutPlayerId(trucoAction),
   };
 }
 
@@ -117,7 +138,7 @@ describeDatabase('match action persistence', () => {
     const state = await executeAction(fixture.matchId, fixture.ownerId, {
       clientActionId: randomUUID(),
       expectedVersion: fixture.stateVersion,
-      action: fixture.action,
+      action: fixture.foldAction,
     });
 
     const match = await Match.findByPk(fixture.matchId);
@@ -165,7 +186,7 @@ describeDatabase('match action persistence', () => {
       executeAction(fixture.matchId, fixture.ownerId, {
         clientActionId: randomUUID(),
         expectedVersion: fixture.stateVersion,
-        action: fixture.action,
+        action: fixture.foldAction,
       }),
     ).rejects.toThrow('Forced snapshot persistence failure.');
     snapshotCreate.mockRestore();
@@ -186,5 +207,104 @@ describeDatabase('match action persistence', () => {
     expect(snapshotCount).toBe(1);
     expect(actionEventCount).toBe(0);
     expect(state.stateVersion).toBe(1);
+  });
+
+  test('confirms an identical retry exactly once across independent service replicas', async () => {
+    const fixture = await createStartedMatch();
+    const command = {
+      clientActionId: randomUUID(),
+      expectedVersion: fixture.stateVersion,
+      action: fixture.foldAction,
+    };
+
+    expect(replicaOne.executeAction).not.toBe(replicaTwo.executeAction);
+
+    const [firstState, secondState] = await Promise.all([
+      replicaOne.executeAction(fixture.matchId, fixture.ownerId, command),
+      replicaTwo.executeAction(fixture.matchId, fixture.ownerId, command),
+    ]);
+    const [match, actionCount, snapshotCount, actionEventCount] =
+      await Promise.all([
+        Match.findByPk(fixture.matchId),
+        MatchAction.count({ where: { matchId: fixture.matchId } }),
+        MatchSnapshot.count({ where: { matchId: fixture.matchId } }),
+        MatchEvent.count({
+          where: { matchId: fixture.matchId, matchActionId: { [Op.ne]: null } },
+        }),
+      ]);
+
+    expect(firstState).toEqual(secondState);
+    expect(match?.stateVersion).toBe(2);
+    expect(actionCount).toBe(1);
+    expect(snapshotCount).toBe(2);
+    expect(actionEventCount).toBeGreaterThan(0);
+  });
+
+  test('rejects conflicting reuse of a client action ID across independent service replicas', async () => {
+    const fixture = await createStartedMatch();
+    const clientActionId = randomUUID();
+    const [first, second] = await Promise.allSettled([
+      replicaOne.executeAction(fixture.matchId, fixture.ownerId, {
+        clientActionId,
+        expectedVersion: fixture.stateVersion,
+        action: fixture.foldAction,
+      }),
+      replicaTwo.executeAction(fixture.matchId, fixture.ownerId, {
+        clientActionId,
+        expectedVersion: fixture.stateVersion,
+        action: fixture.trucoAction,
+      }),
+    ]);
+    const results = [first, second];
+    const rejected = results.find((result) => result.status === 'rejected');
+    const [match, actionCount, snapshotCount] = await Promise.all([
+      Match.findByPk(fixture.matchId),
+      MatchAction.count({ where: { matchId: fixture.matchId } }),
+      MatchSnapshot.count({ where: { matchId: fixture.matchId } }),
+    ]);
+
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(rejected).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'MATCH_CONFLICT', statusCode: 409 }),
+    });
+    expect(match?.stateVersion).toBe(2);
+    expect(actionCount).toBe(1);
+    expect(snapshotCount).toBe(2);
+  });
+
+  test('rejects a different action with a stale version across independent service replicas', async () => {
+    const fixture = await createStartedMatch();
+    const [first, second] = await Promise.allSettled([
+      replicaOne.executeAction(fixture.matchId, fixture.ownerId, {
+        clientActionId: randomUUID(),
+        expectedVersion: fixture.stateVersion,
+        action: fixture.foldAction,
+      }),
+      replicaTwo.executeAction(fixture.matchId, fixture.ownerId, {
+        clientActionId: randomUUID(),
+        expectedVersion: fixture.stateVersion,
+        action: fixture.trucoAction,
+      }),
+    ]);
+    const results = [first, second];
+    const rejected = results.find((result) => result.status === 'rejected');
+    const [match, actionCount, snapshotCount] = await Promise.all([
+      Match.findByPk(fixture.matchId),
+      MatchAction.count({ where: { matchId: fixture.matchId } }),
+      MatchSnapshot.count({ where: { matchId: fixture.matchId } }),
+    ]);
+
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(rejected).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'MATCH_STATE_VERSION_CONFLICT',
+        statusCode: 409,
+      }),
+    });
+    expect(match?.stateVersion).toBe(2);
+    expect(actionCount).toBe(1);
+    expect(snapshotCount).toBe(2);
   });
 });
