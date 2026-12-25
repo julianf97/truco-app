@@ -105,6 +105,32 @@ export interface GameState {
   [key: string]: unknown;
 }
 
+export type GameEventType =
+  | 'MATCH_STARTED'
+  | 'ROUND_STARTED'
+  | 'CARD_PLAYED'
+  | 'CALL_MADE'
+  | 'BET_RESPONDED'
+  | 'PLAYER_FOLDED'
+  | 'ROUND_FINISHED'
+  | 'MATCH_FINISHED';
+
+export type GameEventPayload =
+  | { matchId: string | null }
+  | { mode: string | null; roundCount: number | null }
+  | { playerId: string | null }
+  | { playerId: string | null; call: string | null }
+  | { playerId: string | null; response: string | null }
+  | { winnerTeamId: string | null }
+  | Record<string, never>;
+
+export interface GameMatchEvent {
+  sequenceNumber: number;
+  stateVersion: number;
+  type: GameEventType;
+  payload: GameEventPayload;
+}
+
 function authorizedOptions(options: RequestInit = {}): RequestInit {
   const accessToken = getAccessToken();
   if (!accessToken)
@@ -150,6 +176,13 @@ export function startGameRoom(roomId: number) {
 export function getGameState(matchId: number) {
   return request<{ state: GameState }>(
     `/game/matches/${matchId}`,
+    authorizedOptions(),
+  );
+}
+
+export function getGameEvents(matchId: number, afterSequence = 0) {
+  return request<{ events: GameMatchEvent[]; eventSequence: number }>(
+    `/game/matches/${matchId}/events?afterSequence=${afterSequence}`,
     authorizedOptions(),
   );
 }

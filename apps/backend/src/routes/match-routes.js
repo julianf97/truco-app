@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createRoom,
   listRooms,
+  listMatchEvents,
   executeAction,
   getMatchState,
   getRoom,
@@ -13,6 +14,7 @@ import handleValidation from '../middlewares/handle-validation.js';
 import {
   createRoomValidation,
   executeActionValidation,
+  matchEventsValidation,
   matchIdValidation,
   roomIdValidation,
 } from '../validators/match-validator.js';
@@ -39,6 +41,12 @@ router.get(
   matchIdValidation,
   handleValidation,
   getMatchState,
+);
+router.get(
+  '/matches/:matchId/events',
+  matchEventsValidation,
+  handleValidation,
+  listMatchEvents,
 );
 router.post(
   '/matches/:matchId/actions',

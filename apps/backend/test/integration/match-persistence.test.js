@@ -22,6 +22,7 @@ import {
 } from '../../src/models/index.js';
 import {
   executeAction,
+  listMatchEvents,
   getMatchState,
   startRoom,
 } from '../../src/services/match-service.js';
@@ -96,7 +97,9 @@ async function createStartedMatch() {
   return {
     matchId: started.matchId,
     ownerId: owner.id,
+    opponentId: opponent.id,
     stateVersion: started.state.stateVersion,
+    eventSequence: started.state.eventSequence,
     foldAction: withoutPlayerId(foldAction),
     trucoAction: withoutPlayerId(trucoAction),
   };
@@ -177,6 +180,77 @@ describeDatabase('match action persistence', () => {
         }),
       ]),
     );
+  });
+
+  test('recovers only public events after an exclusive cursor for match participants', async () => {
+    const fixture = await createStartedMatch();
+    const initialEvent = await MatchEvent.findOne({
+      where: { matchId: fixture.matchId, sequenceNumber: 1 },
+    });
+    if (!initialEvent) throw new Error('The match did not persist initial events.');
+
+    await initialEvent.update({
+      payload: {
+        ...initialEvent.payload,
+        hand: [{ suit: 'espadas', value: 1 }],
+        opponentCards: [{ suit: 'bastos', value: 7 }],
+      },
+    });
+
+    const initialEvents = await listMatchEvents(
+      fixture.matchId,
+      fixture.ownerId,
+    );
+
+    expect(initialEvents.eventSequence).toBe(fixture.eventSequence);
+    expect(initialEvents.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sequenceNumber: 1,
+          type: 'MATCH_STARTED',
+          payload: { matchId: `match:${fixture.matchId}` },
+        }),
+      ]),
+    );
+    expect(JSON.stringify(initialEvents.events)).not.toContain('opponentCards');
+    expect(JSON.stringify(initialEvents.events)).not.toContain('espadas');
+
+    const confirmedState = await executeAction(
+      fixture.matchId,
+      fixture.ownerId,
+      {
+        clientActionId: randomUUID(),
+        expectedVersion: fixture.stateVersion,
+        action: fixture.foldAction,
+      },
+    );
+    const recovered = await listMatchEvents(
+      fixture.matchId,
+      fixture.opponentId,
+      fixture.eventSequence,
+    );
+
+    expect(recovered.eventSequence).toBe(confirmedState.eventSequence);
+    expect(recovered.events).not.toHaveLength(0);
+    expect(recovered.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          stateVersion: confirmedState.stateVersion,
+          type: 'PLAYER_FOLDED',
+          payload: { playerId: `user:${fixture.ownerId}` },
+        }),
+      ]),
+    );
+    expect(
+      recovered.events.every(
+        (event) => event.sequenceNumber > fixture.eventSequence,
+      ),
+    ).toBe(true);
+
+    const outsider = await User.create(createUserInput(randomUUID().slice(0, 8)));
+    await expect(
+      listMatchEvents(fixture.matchId, outsider.id, 0),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
   });
 
   test('rolls back every write when snapshot persistence fails', async () => {

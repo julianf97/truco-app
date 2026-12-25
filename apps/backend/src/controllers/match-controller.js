@@ -61,6 +61,18 @@ export async function getMatchState(request, response, next) {
     return next(error);
   }
 }
+export async function listMatchEvents(request, response, next) {
+  try {
+    const result = await matchService.listMatchEvents(
+      Number(request.params.matchId),
+      request.auth.userId,
+      Number(request.query.afterSequence ?? 0),
+    );
+    return response.status(200).json(result);
+  } catch (error) {
+    return next(error);
+  }
+}
 export async function executeAction(request, response, next) {
   try {
     const state = await matchService.executeAction(

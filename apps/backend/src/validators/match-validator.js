@@ -1,8 +1,9 @@
-import { body, checkExact, param } from 'express-validator';
+import { body, checkExact, param, query } from 'express-validator';
 import { PLAYER_COUNTS, TARGET_SCORES } from '../constants/constants.js';
 
 const roomId = param('roomId').isInt({ min: 1 }).toInt();
 const matchId = param('matchId').isInt({ min: 1 }).toInt();
+const afterSequence = query('afterSequence').optional().isInt({ min: 0 }).toInt();
 const actionType = [
   'PLAY_CARD',
   'CALL_ENVIDO',
@@ -25,6 +26,7 @@ export const createRoomValidation = [
 ];
 export const roomIdValidation = [roomId];
 export const matchIdValidation = [matchId];
+export const matchEventsValidation = [matchId, afterSequence];
 export const executeActionValidation = [
   matchId,
   body('clientActionId').isUUID(4),

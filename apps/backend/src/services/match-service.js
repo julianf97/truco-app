@@ -17,7 +17,7 @@ import {
 } from '../models/index.js';
 import { sequelize } from '../db/index.js';
 import { enqueueMatchCommand } from '../utils/match-command-queue.js';
-import { Op } from 'sequelize';
+import { Op, Transaction } from 'sequelize';
 
 const runtimes = new Map();
 const unavailableRuntimes = new Map();
@@ -222,6 +222,68 @@ async function getLastPersistedEventSequence(matchId, transaction) {
       transaction,
     })) ?? 0
   );
+}
+
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringProperty(record, property) {
+  const value = record[property];
+  return typeof value === 'string' ? value : null;
+}
+
+function numberProperty(record, property) {
+  const value = record[property];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+// Events are a public timeline for match participants. Do not return the raw
+// JSONB payload: future domain events can carry private data such as cards.
+function projectMatchEvent(event) {
+  const payload = isRecord(event.payload) ? event.payload : {};
+  let publicPayload;
+
+  switch (event.eventType) {
+    case 'MATCH_STARTED':
+      publicPayload = { matchId: stringProperty(payload, 'matchId') };
+      break;
+    case 'ROUND_STARTED':
+      publicPayload = {
+        mode: stringProperty(payload, 'mode'),
+        roundCount: numberProperty(payload, 'roundCount'),
+      };
+      break;
+    case 'CARD_PLAYED':
+    case 'PLAYER_FOLDED':
+      publicPayload = { playerId: stringProperty(payload, 'playerId') };
+      break;
+    case 'CALL_MADE':
+      publicPayload = {
+        playerId: stringProperty(payload, 'playerId'),
+        call: stringProperty(payload, 'call'),
+      };
+      break;
+    case 'BET_RESPONDED':
+      publicPayload = {
+        playerId: stringProperty(payload, 'playerId'),
+        response: stringProperty(payload, 'response'),
+      };
+      break;
+    case 'ROUND_FINISHED':
+    case 'MATCH_FINISHED':
+      publicPayload = { winnerTeamId: stringProperty(payload, 'winnerTeamId') };
+      break;
+    default:
+      publicPayload = {};
+  }
+
+  return {
+    sequenceNumber: event.sequenceNumber,
+    stateVersion: event.stateVersion,
+    type: event.eventType,
+    payload: publicPayload,
+  };
 }
 
 async function recoverUniqueClientAction(
@@ -672,6 +734,45 @@ export async function startRoom(roomId, ownerId) {
 
 export async function getMatchState(matchId, userId) {
   return privateState(matchId, userId);
+}
+
+export async function listMatchEvents(matchId, userId, afterSequence = 0) {
+  return sequelize.transaction(
+    { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ },
+    async (transaction) => {
+      const match = await Match.findByPk(matchId, {
+        attributes: ['id'],
+        transaction,
+      });
+      if (!match) throw notFound('Match');
+
+      const matchPlayer = await MatchPlayer.findOne({
+        where: { matchId, userId },
+        attributes: ['id'],
+        transaction,
+      });
+      if (!matchPlayer) throw forbidden();
+
+      const events = await MatchEvent.findAll({
+        where: {
+          matchId,
+          sequenceNumber: { [Op.gt]: afterSequence },
+        },
+        attributes: ['eventType', 'payload', 'sequenceNumber', 'stateVersion'],
+        order: [['sequenceNumber', 'ASC']],
+        transaction,
+      });
+      const eventSequence = await getLastPersistedEventSequence(
+        matchId,
+        transaction,
+      );
+
+      return {
+        events: events.map(projectMatchEvent),
+        eventSequence,
+      };
+    },
+  );
 }
 
 export async function executeAction(

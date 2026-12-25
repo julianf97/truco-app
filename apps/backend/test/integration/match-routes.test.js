@@ -5,6 +5,7 @@ import AppError from '../../src/errors/app-error.js';
 const matchService = {
   createRoom: jest.fn(),
   executeAction: jest.fn(),
+  listMatchEvents: jest.fn(),
   getMatchState: jest.fn(),
   getRoom: jest.fn(),
   joinRoom: jest.fn(),
@@ -105,5 +106,50 @@ describe('match action version contract', () => {
       expectedVersion: 1,
       action: { type: 'FOLD' },
     });
+  });
+});
+
+describe('match event recovery route', () => {
+  test('forwards an exclusive event cursor to the authorized service', async () => {
+    matchService.listMatchEvents.mockResolvedValueOnce({
+      events: [
+        {
+          sequenceNumber: 4,
+          stateVersion: 2,
+          type: 'CALL_MADE',
+          payload: { playerId: 'user:1', call: 'truco' },
+        },
+      ],
+      eventSequence: 4,
+    });
+
+    const response = await request(app)
+      .get('/game/matches/1/events?afterSequence=3')
+      .expect(200);
+
+    expect(matchService.listMatchEvents).toHaveBeenCalledWith(1, 1, 3);
+    expect(response.body).toEqual({
+      events: [
+        {
+          sequenceNumber: 4,
+          stateVersion: 2,
+          type: 'CALL_MADE',
+          payload: { playerId: 'user:1', call: 'truco' },
+        },
+      ],
+      eventSequence: 4,
+    });
+  });
+
+  test('rejects an invalid event cursor before reaching the service', async () => {
+    const response = await request(app)
+      .get('/game/matches/1/events?afterSequence=-1')
+      .expect(400);
+
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(response.body.error.details).toContainEqual(
+      expect.objectContaining({ field: 'afterSequence' }),
+    );
+    expect(matchService.listMatchEvents).not.toHaveBeenCalled();
   });
 });
