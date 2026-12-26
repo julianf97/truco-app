@@ -41,7 +41,6 @@ const emailVerification = {
   verificationCodeMatches: jest.fn(),
 };
 const googleIdentity = {
-  createGoogleUsername: jest.fn(() => 'google_1234567890abcdef'),
   verifyGoogleCredential: jest.fn(),
 };
 const authTokens = {
@@ -273,15 +272,18 @@ describe('auth service', () => {
     expect(userRepository.createUser).not.toHaveBeenCalled();
   });
 
-  test('creates and authenticates a new Google user only from the registration flow', async () => {
-    const result = await authService.registerWithGoogle('google-id-token');
+  test('creates a new Google user with the submitted username', async () => {
+    const result = await authService.registerWithGoogle({
+      credential: 'google-id-token',
+      username: 'julian_97',
+    });
 
     expect(googleIdentity.verifyGoogleCredential).toHaveBeenCalledWith(
       'google-id-token',
     );
     expect(userRepository.createUser).toHaveBeenCalledWith(
       {
-        username: 'google_1234567890abcdef',
+        username: 'julian_97',
         email: 'julian@example.com',
         passwordHash: null,
         googleSubject: 'google-subject',
@@ -292,6 +294,20 @@ describe('auth service', () => {
       verificationRequired: true,
       email: 'julian@example.com',
     });
+  });
+
+  test('does not retry Google registration when the username conflicts', async () => {
+    const collisionError = new Error('username conflict');
+    userRepository.createUser.mockRejectedValue(collisionError);
+
+    await expect(
+      authService.registerWithGoogle({
+        credential: 'google-id-token',
+        username: 'julian_97',
+      }),
+    ).rejects.toBe(collisionError);
+
+    expect(userRepository.createUser).toHaveBeenCalledTimes(1);
   });
 
   test('rejects Google registration when that identity already has an account', async () => {

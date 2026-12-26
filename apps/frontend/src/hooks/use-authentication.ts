@@ -21,6 +21,7 @@ import {
 import type {
   AuthOperationResponse,
   AuthResponse,
+  GoogleRegistrationCredentials,
   LoginCredentials,
   RegisterCredentials,
 } from '../types/auth.js';
@@ -38,6 +39,7 @@ function getFriendlyErrorMessage(error: unknown) {
       'Esta cuenta de Google ya está registrada. Iniciá sesión.',
     EMAIL_ALREADY_REGISTERED:
       'Ya existe una cuenta registrada con este email. Iniciá sesión.',
+    RESOURCE_CONFLICT: 'Ese nombre de usuario ya est\u00e1 en uso. Eleg\u00ed otro.',
     EMAIL_VERIFICATION_INVALID:
       'El código no es válido. Revisalo e intentá nuevamente.',
     EMAIL_VERIFICATION_EXPIRED: 'El código venció. Pedí uno nuevo.',
@@ -110,8 +112,8 @@ export default function useAuthentication() {
     [execute],
   );
   const registerWithGoogle = useCallback(
-    (credential: string) =>
-      execute(() => registerWithGoogleRequest(credential)),
+    (credentials: GoogleRegistrationCredentials) =>
+      execute(() => registerWithGoogleRequest(credentials)),
     [execute],
   );
 

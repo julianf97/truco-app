@@ -54,8 +54,8 @@ const googleCredentialValidator = body('credential')
   .withMessage('Google credential is required.')
   .hide();
 
-export const registerValidation = [
-  body('username')
+function createUsernameValidator() {
+  return body('username')
     .exists()
     .withMessage('Username is required.')
     .bail()
@@ -71,7 +71,11 @@ export const registerValidation = [
     .matches(/^[a-zA-Z0-9_]+$/)
     .withMessage(
       'Username can only contain letters, numbers, and underscores.',
-    ),
+    );
+}
+
+export const registerValidation = [
+  createUsernameValidator(),
   emailValidator,
   passwordValidator,
   checkExact([], { locations: ['body'] }),
@@ -90,6 +94,12 @@ export const setPasswordValidation = [
 
 export const googleLoginValidation = [
   googleCredentialValidator,
+  checkExact([], { locations: ['body'] }),
+];
+
+export const googleRegisterValidation = [
+  googleCredentialValidator,
+  createUsernameValidator(),
   checkExact([], { locations: ['body'] }),
 ];
 

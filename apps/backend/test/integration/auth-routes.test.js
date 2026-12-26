@@ -135,16 +135,44 @@ describe('authentication HTTP API', () => {
     expect(response.body).toEqual(session);
   });
 
-  test('registers a new account with Google only through the registration endpoint', async () => {
+  test('registers a new account with Google and the chosen username', async () => {
+    const response = await request(app)
+      .post('/auth/google/register')
+      .send({ credential: 'google-id-token', username: 'julian_97' })
+      .expect(201);
+
+    expect(authService.registerWithGoogle).toHaveBeenCalledWith({
+      credential: 'google-id-token',
+      username: 'julian_97',
+    });
+    expect(response.body).toEqual(session);
+  });
+
+  test('rejects Google registration without a username', async () => {
     const response = await request(app)
       .post('/auth/google/register')
       .send({ credential: 'google-id-token' })
-      .expect(201);
+      .expect(400);
 
-    expect(authService.registerWithGoogle).toHaveBeenCalledWith(
-      'google-id-token',
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(authService.registerWithGoogle).not.toHaveBeenCalled();
+  });
+
+  test('returns username collisions from Google registration', async () => {
+    authService.registerWithGoogle.mockRejectedValue(
+      new AppError(
+        'A resource with those values already exists.',
+        409,
+        'RESOURCE_CONFLICT',
+      ),
     );
-    expect(response.body).toEqual(session);
+
+    const response = await request(app)
+      .post('/auth/google/register')
+      .send({ credential: 'google-id-token', username: 'julian_97' })
+      .expect(409);
+
+    expect(response.body.error.code).toBe('RESOURCE_CONFLICT');
   });
 
   test('rejects a Google login request without a credential', async () => {

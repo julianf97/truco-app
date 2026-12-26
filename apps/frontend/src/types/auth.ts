@@ -37,6 +37,11 @@ export interface RegisterCredentials extends LoginCredentials {
   username: string;
 }
 
+export interface GoogleRegistrationCredentials {
+  credential: string;
+  username: string;
+}
+
 export interface AuthFormValues extends RegisterCredentials {
   confirmPassword: string;
 }

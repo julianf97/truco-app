@@ -8,6 +8,7 @@ import AuthTabs from '../../components/auth/auth-tabs.js';
 import AuthenticatedView from '../../components/auth/authenticated-view.js';
 import EmailVerificationView from '../../components/auth/email-verification-view.js';
 import GoogleAuthButton from '../../components/auth/google-auth-button.js';
+import GoogleUsernameForm from '../../components/auth/google-username-form.js';
 import LoginForm from '../../components/auth/login-form.js';
 import RegisterForm from '../../components/auth/register-form.js';
 import { AUTH_MODES } from '../../constants/auth.js';
@@ -25,6 +26,8 @@ interface AuthPageProps {
 
 export default function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(AUTH_MODES.LOGIN);
+  const [googleRegistrationCredential, setGoogleRegistrationCredential] =
+    useState<string | null>(null);
   const {
     authenticateWithGoogle,
     error,
@@ -40,16 +43,33 @@ export default function AuthPage({ onAuthenticated }: AuthPageProps) {
     verifyEmail,
   } = useAuthentication();
 
-  const handleModeChange = useCallback(
-    (nextMode: AuthMode) => setMode(nextMode),
-    [],
-  );
+  const handleModeChange = useCallback((nextMode: AuthMode) => {
+    setGoogleRegistrationCredential(null);
+    setMode(nextMode);
+  }, []);
   const handleGoogleCredential = useCallback(
-    (credential: string) =>
-      mode === AUTH_MODES.LOGIN
-        ? authenticateWithGoogle(credential)
-        : registerWithGoogle(credential),
-    [authenticateWithGoogle, mode, registerWithGoogle],
+    (credential: string) => {
+      if (mode === AUTH_MODES.LOGIN) {
+        return authenticateWithGoogle(credential);
+      }
+
+      setGoogleRegistrationCredential(credential);
+      return Promise.resolve(true);
+    },
+    [authenticateWithGoogle, mode],
+  );
+  const handleGoogleRegistration = useCallback(
+    (username: string) => {
+      if (!googleRegistrationCredential) {
+        return Promise.resolve(false);
+      }
+
+      return registerWithGoogle({
+        credential: googleRegistrationCredential,
+        username,
+      });
+    },
+    [googleRegistrationCredential, registerWithGoogle],
   );
   const alternateMode =
     mode === AUTH_MODES.LOGIN ? AUTH_MODES.REGISTER : AUTH_MODES.LOGIN;
@@ -81,6 +101,13 @@ export default function AuthPage({ onAuthenticated }: AuthPageProps) {
               isSubmitting={isSubmitting}
               onResend={resendEmailVerificationCode}
               onSubmit={verifyEmail}
+            />
+          ) : googleRegistrationCredential ? (
+            <GoogleUsernameForm
+              error={error}
+              isSubmitting={isSubmitting}
+              onCancel={() => setGoogleRegistrationCredential(null)}
+              onSubmit={handleGoogleRegistration}
             />
           ) : (
             <div className="mt-3 grid gap-3">

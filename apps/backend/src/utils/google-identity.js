@@ -1,9 +1,6 @@
-﻿import { createHash } from 'node:crypto';
-import { OAuth2Client } from 'google-auth-library';
+﻿import { OAuth2Client } from 'google-auth-library';
 import { getGoogleAuthConfig } from '../config/google-auth.js';
 import AppError from '../errors/app-error.js';
-
-const GOOGLE_USERNAME_PREFIX = 'google_';
 
 export async function verifyGoogleCredential(credential) {
   const { clientId } = getGoogleAuthConfig();
@@ -46,10 +43,4 @@ export async function verifyGoogleCredential(credential) {
       'GOOGLE_CREDENTIAL_INVALID',
     );
   }
-}
-
-export function createGoogleUsername(subject) {
-  const subjectHash = createHash('sha256').update(subject).digest('hex');
-
-  return `${GOOGLE_USERNAME_PREFIX}${subjectHash.slice(0, 24)}`;
 }

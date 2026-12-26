@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   createRoom,
+  deleteRoom,
   listRooms,
   listMatchEvents,
   executeAction,
@@ -24,6 +25,7 @@ router.use(authenticate);
 router.get('/rooms', listRooms);
 router.post('/rooms', createRoomValidation, handleValidation, createRoom);
 router.get('/rooms/:roomId', roomIdValidation, handleValidation, getRoom);
+router.delete('/rooms/:roomId', roomIdValidation, handleValidation, deleteRoom);
 router.post(
   '/rooms/:roomId/join',
   roomIdValidation,

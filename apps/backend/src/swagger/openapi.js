@@ -343,13 +343,13 @@ openapiDocument.paths['/auth/google/register'] = {
       required: true,
       content: {
         'application/json': {
-          schema: { $ref: '#/components/schemas/GoogleCredentialRequest' },
+          schema: { $ref: '#/components/schemas/GoogleRegistrationRequest' },
         },
       },
     },
     responses: {
       201: {
-        description: 'New authenticated session for a Google account.',
+        description: 'New Google account pending email verification.',
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/AuthResponse' },
@@ -450,6 +450,24 @@ openapiDocument.components.schemas.GoogleCredentialRequest = {
     credential: {
       type: 'string',
       description: 'Google Identity Services ID token.',
+    },
+  },
+};
+
+openapiDocument.components.schemas.GoogleRegistrationRequest = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['credential', 'username'],
+  properties: {
+    credential: {
+      type: 'string',
+      description: 'Google Identity Services ID token.',
+    },
+    username: {
+      type: 'string',
+      minLength: 3,
+      maxLength: 255,
+      pattern: '^[a-zA-Z0-9_]+$',
     },
   },
 };

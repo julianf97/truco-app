@@ -4,6 +4,7 @@ import AppError from '../../src/errors/app-error.js';
 
 const matchService = {
   createRoom: jest.fn(),
+  deleteRoomForDevelopment: jest.fn(),
   executeAction: jest.fn(),
   listMatchEvents: jest.fn(),
   getMatchState: jest.fn(),
@@ -38,6 +39,39 @@ beforeEach(() => {
     stateVersion: 2,
     playerId: 'user:1',
     availableActions: [],
+  });
+});
+
+
+describe('room join auto-start response', () => {
+  test('returns the auto-started match and joining player state', async () => {
+    matchService.joinRoom.mockResolvedValueOnce({
+      room: { id: 1, status: 'playing' },
+      match: {
+        matchId: 9,
+        state: { playerId: 'user:1', stateVersion: 1, eventSequence: 2 },
+      },
+    });
+
+    const response = await request(app).post('/game/rooms/1/join').expect(200);
+
+    expect(matchService.joinRoom).toHaveBeenCalledWith(1, 1);
+    expect(response.body).toEqual({
+      room: { id: 1, status: 'playing' },
+      match: {
+        matchId: 9,
+        state: { playerId: 'user:1', stateVersion: 1, eventSequence: 2 },
+      },
+    });
+  });
+});
+
+describe('development room deletion route', () => {
+  test('deletes a room through the development-only service', async () => {
+    const response = await request(app).delete('/game/rooms/1').expect(204);
+
+    expect(response.text).toBe('');
+    expect(matchService.deleteRoomForDevelopment).toHaveBeenCalledWith(1);
   });
 });
 

@@ -1,4 +1,4 @@
-﻿import { Flower2, Trophy, UserRound, UsersRound } from 'lucide-react';
+import { Flower2, Trash2, Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { GameRoom, RoomParticipant } from '../../api/game-api.js';
 import { EmptySeat } from './avatar.js';
 
@@ -9,6 +9,7 @@ interface LiveRoomCardProps {
   onJoin: (room: GameRoom) => void;
   onStart: (room: GameRoom) => void;
   onOpenMatch: (matchId: number) => void;
+  onDelete?: (room: GameRoom) => void;
 }
 
 const avatarColors = [
@@ -63,6 +64,7 @@ export default function LiveRoomCard({
   onJoin,
   onStart,
   onOpenMatch,
+  onDelete,
 }: LiveRoomCardProps) {
   const players = room.players ?? [];
   const isParticipant = players.some(
@@ -123,6 +125,18 @@ export default function LiveRoomCard({
       ))}
     </>
   );
+  const deleteAction = onDelete ? (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => onDelete(room)}
+      className="inline-flex size-9 items-center justify-center rounded-lg border border-[#e5aaa3] text-[#a3372e] hover:bg-[#fff0ef] disabled:cursor-not-allowed disabled:opacity-55"
+      aria-label={`Eliminar ${room.name}`}
+      title="Eliminar mesa de desarrollo"
+    >
+      <Trash2 className="size-4" />
+    </button>
+  ) : null;
   return (
     <article className="rounded-2xl border border-[#dedbd2] bg-[#fffdfa] shadow-[0_3px_10px_rgba(44,55,47,.08)]">
       <div className="flex min-h-[156px] items-center gap-3 p-3 md:hidden">
@@ -163,7 +177,10 @@ export default function LiveRoomCard({
               {room.florEnabled ? 'Con flor' : 'Sin flor'}
             </span>
           </div>
-          {action}
+          <div className="flex items-center gap-2">
+            {action}
+            {deleteAction}
+          </div>
         </div>
       </div>
       <div className="hidden min-h-[272px] p-4 md:block">
@@ -206,7 +223,10 @@ export default function LiveRoomCard({
             {room.florEnabled ? 'Con flor' : 'Sin flor'}
           </span>
         </div>
-        <div className="mt-4 flex min-h-9 items-center">{action}</div>
+        <div className="mt-4 flex min-h-9 items-center gap-2">
+          {action}
+          {deleteAction}
+        </div>
       </div>
     </article>
   );

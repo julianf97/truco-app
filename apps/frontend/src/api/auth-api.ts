@@ -2,6 +2,7 @@ import type {
   AuthOperationResponse,
   AuthResponse,
   AuthUser,
+  GoogleRegistrationCredentials,
   LoginCredentials,
   RegisterCredentials,
 } from '../types/auth.js';
@@ -28,10 +29,12 @@ export function loginWithGoogle(credential: string) {
   });
 }
 
-export function registerWithGoogle(credential: string) {
+export function registerWithGoogle(
+  credentials: GoogleRegistrationCredentials,
+) {
   return request<AuthOperationResponse>('/auth/google/register', {
     method: 'POST',
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify(credentials),
   });
 }
 

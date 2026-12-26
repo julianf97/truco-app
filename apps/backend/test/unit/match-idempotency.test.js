@@ -5,6 +5,11 @@ let fixture;
 
 const Match = {
   findByPk: jest.fn(async () => fixture.match),
+  findOne: jest.fn(async ({ where: { roomId, status } }) =>
+    fixture.match?.roomId === roomId && fixture.match?.status === status
+      ? fixture.match
+      : null,
+  ),
   create: jest.fn(async (values) => {
     const match = {
       id: 1,
@@ -103,7 +108,16 @@ const Room = {
   findByPk: jest.fn(async () => fixture.room),
 };
 const RoomPlayer = {
+  create: jest.fn(async (values) => {
+    const player = { id: fixture.roomPlayers.length + 1, ...values };
+    fixture.roomPlayers.push(player);
+    return player;
+  }),
+  count: jest.fn(async () => fixture.roomPlayers.length),
   findAll: jest.fn(async () => fixture.roomPlayers),
+  findOne: jest.fn(async ({ where: { userId } }) =>
+    fixture.roomPlayers.find((player) => player.userId === userId) ?? null,
+  ),
 };
 
 const transaction = { LOCK: { UPDATE: 'UPDATE' } };
@@ -125,7 +139,7 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
 }));
 jest.unstable_mockModule('../../src/db/index.js', () => ({ sequelize }));
 
-const { executeAction, startRoom } =
+const { executeAction, joinRoom, startRoom } =
   await import('../../src/services/match-service.js');
 
 function createSeededRandom(seed) {
@@ -436,6 +450,57 @@ describe('match action idempotency', () => {
     expect(fixture.actions).toHaveLength(1);
     expect(fixture.match.stateVersion).toBe(2);
     expect(sequelize.transaction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('room auto-start', () => {
+  test('starts the match atomically when the final player joins and returns their private state', async () => {
+    fixture = {
+      room: {
+        id: 1,
+        ownerId: 1,
+        status: 'waiting',
+        maxPlayers: 2,
+        targetScore: 15,
+        florEnabled: false,
+        puntaYHachaEnabled: false,
+        update: jest.fn(async (values) => Object.assign(fixture.room, values)),
+      },
+      roomPlayers: [
+        {
+          id: 1,
+          roomId: 1,
+          userId: 1,
+          teamNumber: 1,
+          seatPosition: 1,
+        },
+      ],
+      match: null,
+      matchPlayers: [],
+      matchTeams: [],
+      actions: [],
+      rounds: new Map(),
+      snapshot: null,
+      snapshots: [],
+      events: [],
+    };
+
+    const result = await joinRoom(1, 2);
+
+    expect(result.match).toEqual(
+      expect.objectContaining({
+        matchId: 1,
+        state: expect.objectContaining({
+          playerId: 'user:2',
+          stateVersion: 1,
+        }),
+      }),
+    );
+    expect(fixture.room.status).toBe('playing');
+    expect(fixture.matchPlayers).toHaveLength(2);
+    expect(fixture.snapshots).toHaveLength(1);
+    expect(fixture.events).toHaveLength(2);
+    expect(sequelize.transaction).toHaveBeenCalledTimes(1);
   });
 });
 

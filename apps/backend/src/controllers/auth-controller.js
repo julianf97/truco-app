@@ -31,9 +31,7 @@ export async function loginWithGoogle(request, response, next) {
 
 export async function registerWithGoogle(request, response, next) {
   try {
-    const result = await authService.registerWithGoogle(
-      request.validatedBody.credential,
-    );
+    const result = await authService.registerWithGoogle(request.validatedBody);
     return response.status(201).json(result);
   } catch (error) {
     return next(error);

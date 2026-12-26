@@ -22,11 +22,11 @@ export async function createRoom(request, response, next) {
 }
 export async function joinRoom(request, response, next) {
   try {
-    const room = await matchService.joinRoom(
+    const result = await matchService.joinRoom(
       Number(request.params.roomId),
       request.auth.userId,
     );
-    return response.status(200).json({ room });
+    return response.status(200).json(result);
   } catch (error) {
     return next(error);
   }
@@ -46,6 +46,14 @@ export async function getRoom(request, response, next) {
   try {
     const room = await matchService.getRoom(Number(request.params.roomId));
     return response.status(200).json({ room });
+  } catch (error) {
+    return next(error);
+  }
+}
+export async function deleteRoom(request, response, next) {
+  try {
+    await matchService.deleteRoomForDevelopment(Number(request.params.roomId));
+    return response.sendStatus(204);
   } catch (error) {
     return next(error);
   }

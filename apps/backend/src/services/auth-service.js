@@ -37,10 +37,7 @@ import {
   getRefreshTokenExpiry,
   hashRefreshToken,
 } from '../utils/auth-tokens.js';
-import {
-  createGoogleUsername,
-  verifyGoogleCredential,
-} from '../utils/google-identity.js';
+import { verifyGoogleCredential } from '../utils/google-identity.js';
 import { getJwtConfig } from '../config/jwt.js';
 import {
   AUTH_ERROR_CODES,
@@ -192,7 +189,7 @@ export async function loginWithGoogle(credential) {
   });
 }
 
-export async function registerWithGoogle(credential) {
+export async function registerWithGoogle({ credential, username }) {
   const googleIdentity = await verifyGoogleCredential(credential);
   const user = await sequelize.transaction(async (transaction) => {
     const googleUser = await findUserByGoogleSubject(googleIdentity.subject, {
@@ -223,7 +220,7 @@ export async function registerWithGoogle(credential) {
 
     return createUser(
       {
-        username: createGoogleUsername(googleIdentity.subject),
+        username,
         email: googleIdentity.email,
         passwordHash: null,
         googleSubject: googleIdentity.subject,

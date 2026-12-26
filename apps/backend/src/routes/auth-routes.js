@@ -15,6 +15,7 @@ import authenticate from '../middlewares/authenticate.js';
 import handleValidation from '../middlewares/handle-validation.js';
 import {
   googleLoginValidation,
+  googleRegisterValidation,
   loginValidation,
   logoutValidation,
   refreshValidation,
@@ -36,7 +37,7 @@ router.post(
 );
 router.post(
   '/google/register',
-  googleLoginValidation,
+  googleRegisterValidation,
   handleValidation,
   registerWithGoogle,
 );

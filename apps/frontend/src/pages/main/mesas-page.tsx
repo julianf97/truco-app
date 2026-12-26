@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/http-client.js';
 import {
   createGameRoom,
+  deleteGameRoom,
   joinGameRoom,
   listGameRooms,
   startGameRoom,
@@ -12,11 +13,12 @@ import {
 import LiveRoomCard from '../../components/main/live-room-card.js';
 
 type ModalKind = 'create' | 'code' | null;
-type LobbyStatus = 'available' | 'playing';
+type LobbyStatus = 'available' | 'playing' | 'closed';
 type PointsFilter = 'Todas' | '15' | '30';
 type FlorFilter = 'Todas' | 'Con flor' | 'Sin flor';
 type ModeFilter = 'Todas' | '1 vs. 1' | '2 vs. 2' | '3 vs. 3';
 const modes: ModeFilter[] = ['Todas', '1 vs. 1', '2 vs. 2', '3 vs. 3'];
+const isDevelopment = import.meta.env.DEV;
 
 function errorMessage(cause: unknown) {
   return cause instanceof ApiError || cause instanceof Error
@@ -189,21 +191,45 @@ export default function MesasPage({
   const [roomPendingId, setRoomPendingId] = useState<number | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
 
-  const loadRooms = useCallback(async () => {
-    setLoadingRooms(true);
-    setRoomError(null);
+  const loadRooms = useCallback(async (background = false) => {
+    if (!background) {
+      setLoadingRooms(true);
+      setRoomError(null);
+    }
+
     try {
       const response = await listGameRooms();
       setRooms(response.rooms);
+
+      const activeMatch = response.rooms.find(
+        (room) =>
+          room.status === 'playing' &&
+          room.activeMatchId &&
+          room.players?.some((player) => player.userId === currentUserId),
+      );
+
+      if (activeMatch?.activeMatchId) {
+        onMatchStarted(activeMatch.activeMatchId);
+      }
     } catch (cause) {
-      setRoomError(errorMessage(cause));
+      if (!background) {
+        setRoomError(errorMessage(cause));
+      }
     } finally {
-      setLoadingRooms(false);
+      if (!background) {
+        setLoadingRooms(false);
+      }
     }
-  }, []);
+  }, [currentUserId, onMatchStarted]);
 
   useEffect(() => {
     void loadRooms();
+
+    const refreshInterval = window.setInterval(() => {
+      void loadRooms(true);
+    }, 1_500);
+
+    return () => window.clearInterval(refreshInterval);
   }, [loadRooms]);
 
   const results = useMemo(
@@ -215,7 +241,9 @@ export default function MesasPage({
         const matchesStatus =
           status === 'available'
             ? room.status === 'waiting'
-            : room.status === 'playing';
+            : status === 'playing'
+              ? room.status === 'playing'
+              : room.status === 'closed';
         const playerMatches =
           room.players?.some((player) =>
             player.user?.username.toLowerCase().includes(normalizedQuery),
@@ -241,7 +269,11 @@ export default function MesasPage({
     setRoomPendingId(room.id);
     setRoomError(null);
     try {
-      await joinGameRoom(room.id);
+      const response = await joinGameRoom(room.id);
+      if (response.match) {
+        onMatchStarted(response.match.matchId, response.match.state);
+        return;
+      }
       await loadRooms();
     } catch (cause) {
       setRoomError(errorMessage(cause));
@@ -255,6 +287,25 @@ export default function MesasPage({
     try {
       const response = await startGameRoom(room.id);
       onMatchStarted(response.matchId, response.state);
+    } catch (cause) {
+      setRoomError(errorMessage(cause));
+    } finally {
+      setRoomPendingId(null);
+    }
+  };
+  const deleteRoom = async (room: GameRoom) => {
+    const confirmed = window.confirm(
+      `¿Eliminar definitivamente la mesa “${room.name}” y toda su partida?`,
+    );
+    if (!confirmed) return;
+
+    setRoomPendingId(room.id);
+    setRoomError(null);
+    try {
+      await deleteGameRoom(room.id);
+      setRooms((current) =>
+        current.filter((currentRoom) => currentRoom.id !== room.id),
+      );
     } catch (cause) {
       setRoomError(errorMessage(cause));
     } finally {
@@ -343,6 +394,15 @@ export default function MesasPage({
             >
               En juego
             </button>
+            {isDevelopment ? (
+              <button
+                onClick={() => setStatus('closed')}
+                className={`h-9 flex-1 rounded-lg px-5 text-sm font-bold ${status === 'closed' ? 'bg-[#075344] text-white shadow-sm' : 'text-[#56605b]'}`}
+                type="button"
+              >
+                Cerradas
+              </button>
+            ) : null}
           </div>
           <div className="flex gap-2">
             <label className="relative flex-1 lg:w-72">
@@ -424,6 +484,11 @@ export default function MesasPage({
             onJoin={(selected) => void joinRoom(selected)}
             onStart={(selected) => void startRoom(selected)}
             onOpenMatch={(matchId) => onMatchStarted(matchId)}
+            onDelete={
+              isDevelopment
+                ? (selected) => void deleteRoom(selected)
+                : undefined
+            }
           />
         ))}
         {!loadingRooms && results.length === 0 ? (

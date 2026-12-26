@@ -159,8 +159,20 @@ export function getGameRoom(roomId: number) {
   );
 }
 
+export function deleteGameRoom(roomId: number) {
+  return request<void>(
+    `/game/rooms/${roomId}`,
+    authorizedOptions({ method: 'DELETE' }),
+  );
+}
+
+export interface JoinGameRoomResult {
+  room: GameRoom;
+  match?: { matchId: number; state: GameState };
+}
+
 export function joinGameRoom(roomId: number) {
-  return request<{ room: GameRoom }>(
+  return request<JoinGameRoomResult>(
     `/game/rooms/${roomId}/join`,
     authorizedOptions({ method: 'POST' }),
   );
