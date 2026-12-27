@@ -10,6 +10,7 @@ import {
   type GameRoundState,
   type GameState,
 } from '../../api/game-api.js';
+import { subscribeToMatchUpdated } from '../../realtime/socket-client.js';
 
 interface GameTestPageProps {
   matchId: number;
@@ -57,6 +58,7 @@ function callLabel(call: string | undefined) {
 }
 
 function actionLabel(action: GameAction) {
+  if (action.type === 'ABANDON_MATCH') return 'Abandonar partida';
   if (action.type === 'FOLD') return 'Irse al mazo';
   if (action.type.startsWith('RESPOND_'))
     return action.response === 'quiero' ? 'Quiero' : 'No quiero';
@@ -229,11 +231,13 @@ export default function GameTestPage({
   const [error, setError] = useState<string | null>(null);
   const clientActionIds = useRef(new Map<string, string>());
   const actionInFlight = useRef(false);
+  const stateVersion = useRef(initialState?.stateVersion ?? 0);
 
   const applyConfirmedState = useCallback((next: GameState) => {
     setState((current) =>
       isNewerOrEqualState(current, next) ? next : current,
     );
+    stateVersion.current = Math.max(stateVersion.current, next.stateVersion);
   }, []);
 
   const refresh = useCallback(
@@ -257,6 +261,19 @@ export default function GameTestPage({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(
+    () =>
+      subscribeToMatchUpdated((notification) => {
+        if (
+          notification.matchId === matchId &&
+          notification.stateVersion > stateVersion.current
+        ) {
+          void refresh({ preserveError: true });
+        }
+      }),
+    [matchId, refresh],
+  );
 
   const actions = useMemo(() => state?.availableActions ?? [], [state]);
   const hand = useMemo(
@@ -291,12 +308,17 @@ export default function GameTestPage({
         (action) =>
           action.type !== 'PLAY_CARD' &&
           action.type !== 'FOLD' &&
+          action.type !== 'ABANDON_MATCH' &&
           !isResponseAction(action),
       ),
     [actions],
   );
   const foldAction = useMemo(
     () => actions.find((action) => action.type === 'FOLD'),
+    [actions],
+  );
+  const abandonAction = useMemo(
+    () => actions.find((action) => action.type === 'ABANDON_MATCH'),
     [actions],
   );
   const responseMessage = useMemo(
@@ -319,6 +341,9 @@ export default function GameTestPage({
     (trick) => trick !== currentTrick && trick.plays.length > 0,
   );
   const playerId = state?.playerId;
+  const isAbandoned = typeof state?.abandonedPlayerId === 'string';
+  const abandonedByCurrentPlayer = state?.abandonedPlayerId === playerId;
+  const isFinished = state?.status === 'finished';
   const ownTableCard = tableCards.find((play) => play.playerId === playerId);
   const rivalTableCards = tableCards.filter(
     (play) => play.playerId !== playerId,
@@ -330,11 +355,17 @@ export default function GameTestPage({
   const rivalCardsLeft = Math.max(0, 3 - playedByRival);
   const isOwnTurn =
     round?.currentPlayerId === playerId && playableCardIndexes.size > 0;
-  const turnMessage = responseMessage
-    ? responseMessage.title
-    : isOwnTurn
-      ? 'Es tu turno'
-      : 'Esperando jugada del rival';
+  const turnMessage = isAbandoned
+    ? abandonedByCurrentPlayer
+      ? 'Abandonaste la partida'
+      : 'El rival abandono la partida'
+    : isFinished
+      ? 'La partida finalizo'
+      : responseMessage
+        ? responseMessage.title
+        : isOwnTurn
+          ? 'Es tu turno'
+          : 'Esperando jugada del rival';
 
   const submitAction = async (action: GameAction) => {
     if (actionInFlight.current || pendingAction) return;
@@ -362,6 +393,7 @@ export default function GameTestPage({
       );
       clientActionIds.current.clear();
       applyConfirmedState(response.state);
+      if (action.type === 'ABANDON_MATCH') onBack();
     } catch (cause) {
       if (
         cause instanceof ApiError &&
@@ -426,7 +458,7 @@ export default function GameTestPage({
         <div className="flex flex-wrap items-center justify-between gap-3 text-white">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#e0bd77]">
-              Partida en curso
+              {isFinished ? 'Partida finalizada' : 'Partida en curso'}
             </p>
             <p className="mt-1 text-lg font-bold">{turnMessage}</p>
           </div>
@@ -447,6 +479,13 @@ export default function GameTestPage({
             ) : null}
           </div>
         </div>
+        {isAbandoned ? (
+          <p className="mt-4 rounded-xl border border-[#e0bd77] bg-[#fff8e8] p-3 text-sm font-semibold text-[#5f430d]">
+            {abandonedByCurrentPlayer
+              ? 'Abandonaste la partida. El equipo rival gano por abandono.'
+              : 'El rival abandono la partida. Tu equipo gano por abandono.'}
+          </p>
+        ) : null}
         <div className="mt-5 rounded-2xl border border-[#0c6956] bg-[#064638] p-4 shadow-inner sm:p-6">
           <div className="text-center">
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#dfece5]">
@@ -734,10 +773,31 @@ export default function GameTestPage({
               {pendingAction === 'FOLD-' ? 'Enviando…' : 'Irse al mazo'}
             </button>
           ) : null}
+          {abandonAction ? (
+            <button
+              type="button"
+              disabled={pendingAction !== null}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    '¿Querés abandonar la partida? Tu equipo perderá inmediatamente por abandono.',
+                  )
+                ) {
+                  void submitAction(abandonAction);
+                }
+              }}
+              className="min-h-10 rounded-lg border border-[#8f3029] bg-[#8f3029] px-4 text-sm font-bold text-white hover:bg-[#74241f] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {pendingAction === 'ABANDON_MATCH-'
+                ? 'Abandonando…'
+                : 'Abandonar partida'}
+            </button>
+          ) : null}
         </div>
         {responseActions.length === 0 &&
         callActions.length === 0 &&
-        !foldAction ? (
+        !foldAction &&
+        !abandonAction ? (
           <p className="mt-3 text-sm text-[#65706a]">
             No hay acciones disponibles. Actualizá luego de que juegue el rival.
           </p>

@@ -17,6 +17,11 @@ import {
 } from '../models/index.js';
 import { sequelize } from '../db/index.js';
 import { enqueueMatchCommand } from '../utils/match-command-queue.js';
+import {
+  emitLobbyChanged,
+  emitMatchStarted,
+  emitMatchUpdated,
+} from '../sockets/realtime.js';
 import { Op, Transaction } from 'sequelize';
 
 const runtimes = new Map();
@@ -36,6 +41,27 @@ function forbidden() {
 }
 function conflict(message) {
   return new AppError(message, 409, 'MATCH_CONFLICT');
+}
+
+async function ensureUserHasNoActiveMatch(userId, transaction) {
+  const activeParticipation = await MatchPlayer.findOne({
+    where: { userId },
+    include: [
+      {
+        model: Match,
+        as: 'match',
+        required: true,
+        attributes: ['id'],
+        where: { status: MATCH_STATUSES.IN_PROGRESS },
+      },
+    ],
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+
+  if (activeParticipation) {
+    throw conflict('You already have an active match.');
+  }
 }
 
 function developmentOnly() {
@@ -218,6 +244,15 @@ function publishConfirmedRuntime(matchId, confirmed) {
   runtimes.set(matchId, confirmed.engine);
   unavailableRuntimes.delete(matchId);
 
+  if (confirmed.participantUserIds) {
+    emitMatchUpdated({
+      matchId,
+      participantUserIds: confirmed.participantUserIds,
+      stateVersion: confirmed.stateVersion,
+      eventSequence: confirmed.eventSequence,
+    });
+  }
+
   return {
     ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
     stateVersion: confirmed.stateVersion,
@@ -283,6 +318,12 @@ function projectMatchEvent(event) {
     case 'ROUND_FINISHED':
     case 'MATCH_FINISHED':
       publicPayload = { winnerTeamId: stringProperty(payload, 'winnerTeamId') };
+      break;
+    case 'MATCH_ABANDONED':
+      publicPayload = {
+        playerId: stringProperty(payload, 'playerId'),
+        winnerTeamId: stringProperty(payload, 'winnerTeamId'),
+      };
       break;
     default:
       publicPayload = {};
@@ -529,9 +570,12 @@ async function synchronizeProjection(match, engine, transaction) {
     {
       status: state.status,
       winningTeamId: winner?.id ?? null,
-      ...(state.status === MATCH_STATUSES.FINISHED
-        ? { finishedAt: new Date() }
-        : {}),
+      ...(
+        state.status === MATCH_STATUSES.FINISHED ||
+        state.status === MATCH_STATUSES.CANCELLED
+          ? { finishedAt: new Date() }
+          : {}
+      ),
     },
     { transaction },
   );
@@ -540,15 +584,24 @@ async function synchronizeProjection(match, engine, transaction) {
 
 async function privateState(matchId, userId) {
   const [match, matchPlayer, eventSequence] = await Promise.all([
-    Match.findByPk(matchId, { attributes: ['id', 'stateVersion'] }),
+    Match.findByPk(matchId, { attributes: ['id', 'stateVersion', 'status'] }),
     MatchPlayer.findOne({ where: { matchId, userId } }),
     getLastPersistedEventSequence(matchId),
   ]);
   if (!match) throw notFound('Match');
   if (!matchPlayer) throw forbidden();
 
+  let engine = runtimes.get(matchId);
+  if (!engine) {
+    if (match.status === MATCH_STATUSES.IN_PROGRESS) getRuntime(matchId);
+
+    engine = await rebuildRuntime(matchId);
+    runtimes.set(matchId, engine);
+    unavailableRuntimes.delete(matchId);
+  }
+
   return {
-    ...getRuntime(matchId).getPrivateState(matchPlayer.enginePlayerId),
+    ...engine.getPrivateState(matchPlayer.enginePlayerId),
     stateVersion: match.stateVersion,
     eventSequence,
   };
@@ -600,7 +653,9 @@ export async function listRooms() {
 }
 
 export async function createRoom(ownerId, input) {
-  return sequelize.transaction(async (transaction) => {
+  const room = await sequelize.transaction(async (transaction) => {
+    await ensureUserHasNoActiveMatch(ownerId, transaction);
+
     const room = await Room.create(
       { ...input, ownerId, code: randomUUID().replaceAll('-', '').slice(0, 8) },
       { transaction },
@@ -617,6 +672,9 @@ export async function createRoom(ownerId, input) {
     );
     return room;
   });
+
+  emitLobbyChanged();
+  return room;
 }
 
 export async function deleteRoomForDevelopment(roomId) {
@@ -659,6 +717,8 @@ export async function deleteRoomForDevelopment(roomId) {
     runtimes.delete(matchId);
     unavailableRuntimes.delete(matchId);
   }
+
+  emitLobbyChanged();
 }
 
 async function startRoomInTransaction(room, players, stateUserId, transaction) {
@@ -735,12 +795,21 @@ async function startRoomInTransaction(room, players, stateUserId, transaction) {
       eventSequence,
     },
     engine,
+    participantUserIds: players.map((player) => player.userId),
   };
 }
 
 function publishStartedMatch(started) {
   runtimes.set(started.matchId, started.engine);
   unavailableRuntimes.delete(started.matchId);
+
+  emitMatchStarted({
+    matchId: started.matchId,
+    participantUserIds: started.participantUserIds,
+    stateVersion: started.state.stateVersion,
+    eventSequence: started.state.eventSequence,
+  });
+  emitLobbyChanged();
 
   return { matchId: started.matchId, state: started.state };
 }
@@ -777,6 +846,8 @@ export async function joinRoom(roomId, userId) {
     if (room.status !== ROOM_STATUSES.WAITING)
       throw conflict('This room is no longer accepting players.');
 
+    await ensureUserHasNoActiveMatch(userId, transaction);
+
     const count = await RoomPlayer.count({ where: { roomId }, transaction });
     if (count >= room.maxPlayers) throw conflict('This room is full.');
 
@@ -792,7 +863,9 @@ export async function joinRoom(roomId, userId) {
     );
 
     const playerCount = count + 1;
-    if (playerCount !== room.maxPlayers) return { room, started: null };
+    if (playerCount !== room.maxPlayers) {
+      return { room, started: null, lobbyChanged: true };
+    }
 
     const players = await RoomPlayer.findAll({
       where: { roomId },
@@ -810,6 +883,10 @@ export async function joinRoom(roomId, userId) {
 
   if (result.started) {
     return { room: result.room, match: publishStartedMatch(result.started) };
+  }
+
+  if (result.lobbyChanged) {
+    emitLobbyChanged();
   }
 
   if (result.existingMatchId) {
@@ -835,6 +912,8 @@ export async function startRoom(roomId, ownerId) {
     if (room.ownerId !== ownerId) throw forbidden();
     if (room.status !== ROOM_STATUSES.WAITING)
       throw conflict('This room has already started.');
+
+    await ensureUserHasNoActiveMatch(ownerId, transaction);
 
     const players = await RoomPlayer.findAll({
       where: { roomId },
@@ -964,6 +1043,15 @@ export async function executeAction(
           engine,
           transaction,
         );
+        if (action.type === 'ABANDON_MATCH' && match.roomId) {
+          const room = await Room.findByPk(match.roomId, {
+            transaction,
+            lock: transaction.LOCK.UPDATE,
+          });
+          if (room) {
+            await room.update({ status: ROOM_STATUSES.CLOSED }, { transaction });
+          }
+        }
         await synchronizePersistedActionRounds(
           actionRoundNumbers,
           roundsByNumber,
@@ -1003,6 +1091,12 @@ export async function executeAction(
         );
         await match.update({ stateVersion: nextStateVersion }, { transaction });
 
+        const participants = await MatchPlayer.findAll({
+          where: { matchId },
+          attributes: ['userId'],
+          transaction,
+        });
+
         return {
           engine,
           enginePlayerId: matchPlayer.enginePlayerId,
@@ -1011,6 +1105,8 @@ export async function executeAction(
             matchId,
             transaction,
           ),
+          participantUserIds: participants.map((participant) => participant.userId),
+          lobbyChanged: action.type === 'ABANDON_MATCH',
         };
       });
     } catch (error) {
@@ -1027,7 +1123,10 @@ export async function executeAction(
 
     // A failed transaction never reaches this point, so the cached runtime
     // always represents a database-confirmed match state.
-    return publishConfirmedRuntime(matchId, confirmed);
+    const state = publishConfirmedRuntime(matchId, confirmed);
+    if (confirmed.lobbyChanged) emitLobbyChanged();
+
+    return state;
   });
 }
 

@@ -1,5 +1,5 @@
 import { Filter, Plus, RefreshCw, Search, Shuffle, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/http-client.js';
 import {
   createGameRoom,
@@ -11,6 +11,10 @@ import {
   type GameState,
 } from '../../api/game-api.js';
 import LiveRoomCard from '../../components/main/live-room-card.js';
+import {
+  subscribeToLobbyChanged,
+  subscribeToMatchStarted,
+} from '../../realtime/socket-client.js';
 
 type ModalKind = 'create' | 'code' | null;
 type LobbyStatus = 'available' | 'playing' | 'closed';
@@ -190,8 +194,12 @@ export default function MesasPage({
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [roomPendingId, setRoomPendingId] = useState<number | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
+  const latestRoomsRequest = useRef(0);
 
   const loadRooms = useCallback(async (background = false) => {
+    const requestNumber = latestRoomsRequest.current + 1;
+    latestRoomsRequest.current = requestNumber;
+
     if (!background) {
       setLoadingRooms(true);
       setRoomError(null);
@@ -199,38 +207,34 @@ export default function MesasPage({
 
     try {
       const response = await listGameRooms();
+      if (requestNumber !== latestRoomsRequest.current) return;
+
       setRooms(response.rooms);
 
-      const activeMatch = response.rooms.find(
-        (room) =>
-          room.status === 'playing' &&
-          room.activeMatchId &&
-          room.players?.some((player) => player.userId === currentUserId),
-      );
-
-      if (activeMatch?.activeMatchId) {
-        onMatchStarted(activeMatch.activeMatchId);
-      }
     } catch (cause) {
-      if (!background) {
+      if (!background && requestNumber === latestRoomsRequest.current) {
         setRoomError(errorMessage(cause));
       }
     } finally {
-      if (!background) {
+      if (!background && requestNumber === latestRoomsRequest.current) {
         setLoadingRooms(false);
       }
     }
-  }, [currentUserId, onMatchStarted]);
+  }, []);
 
   useEffect(() => {
     void loadRooms();
-
-    const refreshInterval = window.setInterval(() => {
-      void loadRooms(true);
-    }, 1_500);
-
-    return () => window.clearInterval(refreshInterval);
   }, [loadRooms]);
+
+  useEffect(
+    () => subscribeToMatchStarted(({ matchId }) => onMatchStarted(matchId)),
+    [onMatchStarted],
+  );
+
+  useEffect(
+    () => subscribeToLobbyChanged(() => void loadRooms(true)),
+    [loadRooms],
+  );
 
   const results = useMemo(
     () =>
@@ -261,11 +265,28 @@ export default function MesasPage({
     [flor, mode, points, query, rooms, status],
   );
 
+  const activeMatchId = useMemo(
+    () =>
+      rooms.find(
+        (room) =>
+          room.status === 'playing' &&
+          room.activeMatchId &&
+          room.players?.some((player) => player.userId === currentUserId),
+      )?.activeMatchId ?? null,
+    [currentUserId, rooms],
+  );
+  const hasActiveMatch = activeMatchId !== null;
+
   const createRoom = (room: GameRoom) => {
     setRooms((current) => [room, ...current]);
     void loadRooms();
   };
   const joinRoom = async (room: GameRoom) => {
+    if (hasActiveMatch) {
+      setRoomError('Terminá tu partida actual antes de unirte a otra mesa.');
+      return;
+    }
+
     setRoomPendingId(room.id);
     setRoomError(null);
     try {
@@ -282,6 +303,11 @@ export default function MesasPage({
     }
   };
   const startRoom = async (room: GameRoom) => {
+    if (hasActiveMatch) {
+      setRoomError('Terminá tu partida actual antes de iniciar otra mesa.');
+      return;
+    }
+
     setRoomPendingId(room.id);
     setRoomError(null);
     try {
@@ -313,6 +339,11 @@ export default function MesasPage({
     }
   };
   const playNow = () => {
+    if (hasActiveMatch) {
+      setRoomError('Ya tenés una partida activa. Podés volver a ella desde la mesa en juego.');
+      return;
+    }
+
     const firstOpenRoom = rooms.find(
       (room) =>
         room.status === 'waiting' &&
@@ -344,17 +375,35 @@ export default function MesasPage({
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
+          {activeMatchId ? (
+            <button
+              className="col-span-2 inline-flex h-11 items-center justify-center rounded-xl border border-[#0a604d] bg-[#e7f0ea] px-4 text-sm font-bold text-[#075344] hover:bg-[#d8e8dd] sm:col-span-1"
+              onClick={() => onMatchStarted(activeMatchId)}
+              type="button"
+            >
+              Volver a partida
+            </button>
+          ) : null}
           <button
-            className="order-first col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-linear-to-b from-[#00513f] to-[#003b2d] px-5 text-sm font-bold text-white shadow-sm hover:brightness-110 sm:order-none"
+            className="order-first col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-linear-to-b from-[#00513f] to-[#003b2d] px-5 text-sm font-bold text-white shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-55 sm:order-none"
             onClick={playNow}
+            disabled={hasActiveMatch}
             type="button"
           >
             <Shuffle className="size-4" />
             {matching ? 'Buscando mesa…' : 'Jugar ahora'}
           </button>
           <button
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#0a604d] bg-[#f7f4ee] px-4 text-sm font-bold text-[#075344] hover:bg-[#eaf0ec]"
-            onClick={() => setModal('create')}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#0a604d] bg-[#f7f4ee] px-4 text-sm font-bold text-[#075344] hover:bg-[#eaf0ec] disabled:cursor-not-allowed disabled:opacity-55"
+            onClick={() => {
+              if (hasActiveMatch) {
+                setRoomError('Terminá tu partida actual antes de crear otra mesa.');
+                return;
+              }
+
+              setModal('create');
+            }}
+            disabled={hasActiveMatch}
             type="button"
           >
             <Plus className="size-4" />
@@ -484,6 +533,7 @@ export default function MesasPage({
             onJoin={(selected) => void joinRoom(selected)}
             onStart={(selected) => void startRoom(selected)}
             onOpenMatch={(matchId) => onMatchStarted(matchId)}
+            hasActiveMatch={hasActiveMatch}
             onDelete={
               isDevelopment
                 ? (selected) => void deleteRoom(selected)

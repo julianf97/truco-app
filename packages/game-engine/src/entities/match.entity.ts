@@ -44,6 +44,8 @@ export class Match {
 
   private readonly rounds: Round[] = [];
 
+  private abandonedPlayerId: string | null = null;
+
   private activeRounds: Round[] = [];
 
   private status: MatchStatus = MatchStatus.PENDING;
@@ -243,6 +245,11 @@ export class Match {
         'The match is not in progress',
       );
 
+    if (action.type === 'ABANDON_MATCH') {
+      this.forfeit(action.playerId);
+      return;
+    }
+
     const round = this.getActiveRoundForPlayer(action.playerId);
 
     this.executeRoundAction(round, action);
@@ -323,12 +330,17 @@ export class Match {
         playerId: action.playerId,
         response: action.response,
       });
-    } else
+    } else if (
+      action.type === 'CALL_ENVIDO' ||
+      action.type === 'CALL_TRUCO' ||
+      action.type === 'CALL_FLOR'
+    ) {
       this.events.push({
         type: 'CALL_MADE',
         playerId: action.playerId,
         call: action.call,
       });
+    }
   }
 
   // Finaliza la partida apenas un equipo alcanza el tanteador. El estado
@@ -367,19 +379,26 @@ export class Match {
       });
   }
 
-  // Cancela una partida que no haya concluido de manera definitiva.
+  // Abandonment is a forfeit: the opposing team wins without changing scores.
 
-  public cancel(): void {
-    if (
-      this.status === MatchStatus.FINISHED ||
-      this.status === MatchStatus.CANCELLED
-    )
+  public forfeit(playerId: string): void {
+    if (this.status !== MatchStatus.IN_PROGRESS)
       throw new GameEngineError(
         'INVALID_MATCH_STATE',
-        'The match cannot be cancelled',
+        'The match cannot be forfeited',
       );
 
-    this.status = MatchStatus.CANCELLED;
+    const abandoningTeam = this.getTeamForPlayer(playerId);
+    const winner = abandoningTeam === this.teamA ? this.teamB : this.teamA;
+
+    this.abandonedPlayerId = playerId;
+    this.winner = winner;
+    this.status = MatchStatus.FINISHED;
+    this.events.push({
+      type: 'MATCH_ABANDONED',
+      playerId,
+      winnerTeamId: winner.id,
+    });
   }
 
   // Devuelve las acciones legales visibles para un jugador sin exponer información rival.
@@ -395,11 +414,14 @@ export class Match {
       return [];
     }
 
-    if (round.hasPlayerFolded(playerId) || round.isFinished()) return [];
+    const abandonAction: GameAction = { type: 'ABANDON_MATCH', playerId };
+    if (round.hasPlayerFolded(playerId) || round.isFinished()) {
+      return [abandonAction];
+    }
 
     const team = this.getTeamForPlayer(playerId);
 
-    const actions: GameAction[] = [{ type: 'FOLD', playerId }];
+    const actions: GameAction[] = [{ type: 'FOLD', playerId }, abandonAction];
 
     if (round.hasPendingEnvido()) {
       if (round.getEnvidoRespondingTeamId() === team.id) {
@@ -559,6 +581,7 @@ export class Match {
 
       manoPlayerId: current?.getPlayers()[0]?.id ?? null,
       winnerTeamId: this.winner?.id ?? null,
+      abandonedPlayerId: this.abandonedPlayerId,
 
       rounds: this.activeRounds.map((round) => this.toRoundState(round)),
     };

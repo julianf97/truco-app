@@ -62,11 +62,16 @@ const MatchPlayer = {
     return player;
   }),
   findAll: jest.fn(async () => fixture.matchPlayers),
-  findOne: jest.fn(async ({ where: { matchId, userId } }) =>
-    fixture.matchPlayers.find(
-      (player) => player.matchId === matchId && player.userId === userId,
-    ),
-  ),
+  findOne: jest.fn(async ({ where, include }) => {
+    if (include) return fixture.activeMatchParticipation ?? null;
+
+    return (
+      fixture.matchPlayers.find(
+        (player) =>
+          player.matchId === where.matchId && player.userId === where.userId,
+      ) ?? null
+    );
+  }),
 };
 const MatchRound = {
   create: jest.fn(async (values) => {
@@ -106,6 +111,7 @@ const MatchTeam = {
 };
 const Room = {
   findByPk: jest.fn(async () => fixture.room),
+  create: jest.fn(async (values) => ({ id: 2, ...values })),
 };
 const RoomPlayer = {
   create: jest.fn(async (values) => {
@@ -139,7 +145,7 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
 }));
 jest.unstable_mockModule('../../src/db/index.js', () => ({ sequelize }));
 
-const { executeAction, joinRoom, startRoom } =
+const { createRoom, executeAction, joinRoom, startRoom } =
   await import('../../src/services/match-service.js');
 
 function createSeededRandom(seed) {
@@ -228,9 +234,11 @@ function createFixture({ persisted = false } = {}) {
     },
     room: {
       id: 1,
+      status: 'playing',
       targetScore: 15,
       florEnabled: false,
       puntaYHachaEnabled: false,
+      update: jest.fn(async (values) => Object.assign(fixture.room, values)),
     },
     roomPlayers: [
       {
@@ -425,6 +433,53 @@ describe('match action idempotency', () => {
     expect(fixture.match.stateVersion).toBe(2);
   });
 
+  test('records a match forfeit atomically when a participant abandons it', async () => {
+    createFixture();
+    const command = {
+      clientActionId: '2d78e966-8720-446f-b2b1-6a16a962a117',
+      expectedVersion: 1,
+      action: { type: 'ABANDON_MATCH' },
+    };
+
+    const state = await executeRequest(command);
+
+    expect(state).toMatchObject({
+      status: 'finished',
+      stateVersion: 2,
+      winnerTeamId: 'team:2',
+      abandonedPlayerId: fixture.matchPlayers.find(
+        (player) => player.userId === fixture.request.userId,
+      ).enginePlayerId,
+    });
+    expect(fixture.match).toMatchObject({
+      status: 'finished',
+      stateVersion: 2,
+      winningTeamId: 2,
+    });
+    expect(fixture.room.status).toBe('closed');
+    expect(fixture.actions).toEqual([
+      expect.objectContaining({ actionType: 'ABANDON_MATCH', sequenceNumber: 1 }),
+    ]);
+    expect(fixture.snapshots).toEqual([
+      expect.objectContaining({ version: 2, sequenceNumber: 1 }),
+    ]);
+    expect(fixture.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          eventType: 'MATCH_ABANDONED',
+          stateVersion: 2,
+          payload: expect.objectContaining({
+            type: 'MATCH_ABANDONED',
+            playerId: fixture.matchPlayers.find(
+              (player) => player.userId === fixture.request.userId,
+            ).enginePlayerId,
+            winnerTeamId: 'team:2',
+          }),
+        }),
+      ]),
+    );
+  });
+
   test('recovers an identical command after a cross-instance unique constraint race', async () => {
     createFixture();
     fixture.createAction = async (values) => {
@@ -454,6 +509,48 @@ describe('match action idempotency', () => {
 });
 
 describe('room auto-start', () => {
+  test('does not let a player with an active match create or join another room', async () => {
+    fixture = {
+      room: {
+        id: 1,
+        ownerId: 1,
+        status: 'waiting',
+        maxPlayers: 2,
+      },
+      roomPlayers: [],
+      match: null,
+      matchPlayers: [],
+      matchTeams: [],
+      actions: [],
+      rounds: new Map(),
+      snapshot: null,
+      snapshots: [],
+      events: [],
+      activeMatchParticipation: { id: 99, userId: 2 },
+    };
+
+    await expect(joinRoom(1, 2)).rejects.toMatchObject({
+      code: 'MATCH_CONFLICT',
+      statusCode: 409,
+    });
+    await expect(
+      createRoom(2, {
+        name: 'Otra mesa',
+        maxPlayers: 2,
+        targetScore: 15,
+        florEnabled: false,
+        puntaYHachaEnabled: false,
+        visibility: 'public',
+      }),
+    ).rejects.toMatchObject({
+      code: 'MATCH_CONFLICT',
+      statusCode: 409,
+    });
+
+    expect(RoomPlayer.create).not.toHaveBeenCalled();
+    expect(Room.create).not.toHaveBeenCalled();
+  });
+
   test('starts the match atomically when the final player joins and returns their private state', async () => {
     fixture = {
       room: {

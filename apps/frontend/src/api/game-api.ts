@@ -44,7 +44,8 @@ export interface GameAction {
     | 'RESPOND_ENVIDO'
     | 'RESPOND_TRUCO'
     | 'RESPOND_FLOR'
-    | 'FOLD';
+    | 'FOLD'
+    | 'ABANDON_MATCH';
   cardIndex?: number;
   call?: string;
   response?: 'quiero' | 'no_quiero';
@@ -91,6 +92,7 @@ export interface GameState {
   stateVersion: number;
   eventSequence: number;
   status?: string;
+  abandonedPlayerId?: string | null;
   playerId?: string;
   teamId?: string;
   targetScore?: number;
@@ -113,7 +115,8 @@ export type GameEventType =
   | 'BET_RESPONDED'
   | 'PLAYER_FOLDED'
   | 'ROUND_FINISHED'
-  | 'MATCH_FINISHED';
+  | 'MATCH_FINISHED'
+  | 'MATCH_ABANDONED';
 
 export type GameEventPayload =
   | { matchId: string | null }
@@ -122,6 +125,7 @@ export type GameEventPayload =
   | { playerId: string | null; call: string | null }
   | { playerId: string | null; response: string | null }
   | { winnerTeamId: string | null }
+  | { playerId: string | null; winnerTeamId: string | null }
   | Record<string, never>;
 
 export interface GameMatchEvent {

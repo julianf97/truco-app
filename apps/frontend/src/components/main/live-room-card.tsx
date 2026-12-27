@@ -9,6 +9,7 @@ interface LiveRoomCardProps {
   onJoin: (room: GameRoom) => void;
   onStart: (room: GameRoom) => void;
   onOpenMatch: (matchId: number) => void;
+  hasActiveMatch?: boolean;
   onDelete?: (room: GameRoom) => void;
 }
 
@@ -64,6 +65,7 @@ export default function LiveRoomCard({
   onJoin,
   onStart,
   onOpenMatch,
+  hasActiveMatch = false,
   onDelete,
 }: LiveRoomCardProps) {
   const players = room.players ?? [];
@@ -91,6 +93,10 @@ export default function LiveRoomCard({
       ) : (
         <span className="text-xs font-semibold text-[#68716d]">En juego</span>
       )
+    ) : hasActiveMatch ? (
+      <span className="text-xs font-semibold text-[#68716d]">
+        Tenés una partida activa
+      </span>
     ) : isOwner ? (
       <button
         type="button"

@@ -20,4 +20,9 @@ export type DomainEvent =
     }
   | { readonly type: 'PLAYER_FOLDED'; readonly playerId: string }
   | { readonly type: 'ROUND_FINISHED'; readonly winnerTeamId: string | null }
-  | { readonly type: 'MATCH_FINISHED'; readonly winnerTeamId: string };
+  | { readonly type: 'MATCH_FINISHED'; readonly winnerTeamId: string }
+  | {
+      readonly type: 'MATCH_ABANDONED';
+      readonly playerId: string;
+      readonly winnerTeamId: string;
+    };

@@ -59,6 +59,7 @@ export interface PublicMatchState {
   readonly dealerPlayerId: string | null;
   readonly manoPlayerId: string | null;
   readonly winnerTeamId: string | null;
+  readonly abandonedPlayerId: string | null;
   readonly rounds: readonly RoundState[];
 }
 export interface PrivateMatchState extends PublicMatchState {

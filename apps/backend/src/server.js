@@ -1,7 +1,9 @@
 import './db/config.js';
+import { createServer } from 'node:http';
 import { app } from './app.js';
 import { sequelize } from './db/index.js';
 import { restoreActiveMatchRuntimes } from './services/match-service.js';
+import { attachRealtimeServer } from './sockets/realtime.js';
 
 const port = process.env.PORT ?? 3000;
 
@@ -20,7 +22,10 @@ async function startServer() {
 
     await restoreActiveMatchRuntimes();
 
-    app.listen(port, () => {
+    const httpServer = createServer(app);
+    attachRealtimeServer(httpServer);
+
+    httpServer.listen(port, () => {
       console.log(`Backend listening on http://localhost:${port}`);
     });
   } catch (error) {

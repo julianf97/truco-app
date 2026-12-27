@@ -13,6 +13,7 @@ const actionType = [
   'RESPOND_TRUCO',
   'RESPOND_FLOR',
   'FOLD',
+  'ABANDON_MATCH',
 ];
 
 export const createRoomValidation = [

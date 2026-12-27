@@ -24,4 +24,5 @@ export type GameAction =
       readonly type: 'RESPOND_FLOR';
       readonly response: CallResponse;
     })
-  | (BaseAction & { readonly type: 'FOLD' });
+  | (BaseAction & { readonly type: 'FOLD' })
+  | (BaseAction & { readonly type: 'ABANDON_MATCH' });
