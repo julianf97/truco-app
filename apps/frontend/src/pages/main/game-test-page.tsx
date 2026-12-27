@@ -4,13 +4,18 @@ import { ApiError } from '../../api/http-client.js';
 import {
   createClientActionId,
   executeGameAction,
+  getGameEvents,
   getGameState,
   type GameAction,
   type GameCardState,
+  type GameMatchPlayer,
   type GameRoundState,
   type GameState,
 } from '../../api/game-api.js';
-import { subscribeToMatchUpdated } from '../../realtime/socket-client.js';
+import {
+  subscribeToMatchUpdated,
+  subscribeToRealtimeReconnect,
+} from '../../realtime/socket-client.js';
 
 interface GameTestPageProps {
   matchId: number;
@@ -82,7 +87,24 @@ function actionKey(action: GameAction) {
 }
 
 function isNewerOrEqualState(current: GameState | null, next: GameState) {
-  return current === null || next.stateVersion >= current.stateVersion;
+  return (
+    current === null ||
+    next.stateVersion > current.stateVersion ||
+    (next.stateVersion === current.stateVersion &&
+      next.eventSequence >= current.eventSequence)
+  );
+}
+
+function hasContiguousEvents(
+  events: { sequenceNumber: number }[],
+  afterSequence: number,
+  eventSequence: number,
+) {
+  return (
+    events.every(
+      (event, index) => event.sequenceNumber === afterSequence + index + 1,
+    ) && eventSequence === afterSequence + events.length
+  );
 }
 
 function isResponseAction(action: GameAction) {
@@ -181,6 +203,85 @@ function trickWinnerLabel(
   return `Ganó ${teamLabel(trick.winnerTeamId, state?.teamId)}`;
 }
 
+type TableSeat = 'top' | 'left' | 'right' | 'top-left' | 'top-right';
+
+interface SeatedPlayer extends GameMatchPlayer {
+  tableSeat: TableSeat;
+}
+
+function tableSeatForRelativePosition(
+  relativePosition: number,
+  playerCount: number,
+): TableSeat {
+  if (playerCount === 2) return 'top';
+  if (playerCount === 4) {
+    const seats: TableSeat[] = ['right', 'top', 'left'];
+    return seats[relativePosition - 1] ?? 'top';
+  }
+
+  const seats: TableSeat[] = [
+    'right',
+    'top-right',
+    'top',
+    'top-left',
+    'left',
+  ];
+  return seats[relativePosition - 1] ?? 'top';
+}
+
+function tableSeatClassName(tableSeat: TableSeat) {
+  const classNames: Record<TableSeat, string> = {
+    top: 'col-start-2 row-start-1 self-start justify-self-center',
+    left: 'col-start-1 row-start-2 self-center justify-self-start',
+    right: 'col-start-3 row-start-2 self-center justify-self-end',
+    'top-left': 'col-start-1 row-start-1 self-start justify-self-start',
+    'top-right': 'col-start-3 row-start-1 self-start justify-self-end',
+  };
+  return classNames[tableSeat];
+}
+
+function seatedOpponentsAndPartners(
+  players: GameMatchPlayer[] | undefined,
+  currentPlayerId: string | undefined,
+) {
+  if (!currentPlayerId || !players?.length) return [];
+
+  const orderedPlayers = [...players].sort(
+    (first, second) => first.seatPosition - second.seatPosition,
+  );
+  const ownPlayer = orderedPlayers.find(
+    (player) => player.id === currentPlayerId,
+  );
+  if (!ownPlayer) return [];
+
+  return orderedPlayers
+    .filter((player) => player.id !== currentPlayerId)
+    .map((player) => {
+      const relativePosition =
+        (player.seatPosition - ownPlayer.seatPosition + orderedPlayers.length) %
+        orderedPlayers.length;
+      return {
+        ...player,
+        tableSeat: tableSeatForRelativePosition(
+          relativePosition,
+          orderedPlayers.length,
+        ),
+      };
+    })
+    .filter((player): player is SeatedPlayer => player.tableSeat !== undefined);
+}
+
+function remainingCardsForPlayer(
+  playerId: string,
+  round: GameRoundState | undefined,
+) {
+  const playedCards =
+    round?.tricks
+      ?.flatMap((trick) => trick.plays)
+      .filter((play) => play.playerId === playerId).length ?? 0;
+  return Math.max(0, 3 - playedCards);
+}
+
 function PlayingCard({
   card,
   hidden = false,
@@ -238,6 +339,43 @@ function PlayingCard({
   );
 }
 
+function TablePlayerSeat({
+  player,
+  ownTeamId,
+  cardsLeft,
+  currentPlayerId,
+}: {
+  player: SeatedPlayer;
+  ownTeamId: string | undefined;
+  cardsLeft: number;
+  currentPlayerId: string | null | undefined;
+}) {
+  const isTeammate = Boolean(player.teamId && player.teamId === ownTeamId);
+  const isCurrentPlayer = player.id === currentPlayerId;
+
+  return (
+    <div
+      className={`w-24 text-center sm:w-32 ${tableSeatClassName(player.tableSeat)}`}
+    >
+      <p className="truncate text-[10px] font-bold uppercase tracking-[0.1em] text-[#dfece5]">
+        {player.username}
+      </p>
+      <p className="mt-0.5 text-[9px] font-semibold text-[#c9dbd3]">
+        {isCurrentPlayer
+          ? 'Su turno'
+          : isTeammate
+            ? 'Tu compañero'
+            : 'Rival'}
+      </p>
+      <div className="mt-2 flex justify-center -space-x-7">
+        {Array.from({ length: cardsLeft }, (_, index) => (
+          <PlayingCard key={index} hidden compact />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function GameTestPage({
   matchId,
   initialState,
@@ -250,12 +388,20 @@ export default function GameTestPage({
   const clientActionIds = useRef(new Map<string, string>());
   const actionInFlight = useRef(false);
   const stateVersion = useRef(initialState?.stateVersion ?? 0);
+  const eventSequence = useRef(initialState?.eventSequence ?? 0);
+  const recoveryTargetSequence = useRef(initialState?.eventSequence ?? 0);
+  const recoveryInFlight = useRef<Promise<void> | null>(null);
 
   const applyConfirmedState = useCallback((next: GameState) => {
     setState((current) =>
       isNewerOrEqualState(current, next) ? next : current,
     );
     stateVersion.current = Math.max(stateVersion.current, next.stateVersion);
+    eventSequence.current = Math.max(eventSequence.current, next.eventSequence);
+    recoveryTargetSequence.current = Math.max(
+      recoveryTargetSequence.current,
+      next.eventSequence,
+    );
   }, []);
 
   const refresh = useCallback(
@@ -276,6 +422,62 @@ export default function GameTestPage({
     [applyConfirmedState, matchId],
   );
 
+  const recoverFromRealtime = useCallback(
+    async (targetSequence?: number) => {
+      if (typeof targetSequence === 'number') {
+        recoveryTargetSequence.current = Math.max(
+          recoveryTargetSequence.current,
+          targetSequence,
+        );
+      }
+
+      if (recoveryInFlight.current) return recoveryInFlight.current;
+
+      const recovery = (async () => {
+        try {
+          // A new event can commit between the event timeline request and the
+          // private state request. Repeat a bounded number of times to reach
+          // the latest sequence observed by this client without overlapping
+          // recovery requests.
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            const afterSequence = eventSequence.current;
+            const eventResponse = await getGameEvents(matchId, afterSequence);
+            const stateResponse = await getGameState(matchId);
+            applyConfirmedState(stateResponse.state);
+
+            const eventsAreContiguous = hasContiguousEvents(
+              eventResponse.events,
+              afterSequence,
+              eventResponse.eventSequence,
+            );
+            const requiredSequence = Math.max(
+              recoveryTargetSequence.current,
+              eventResponse.eventSequence,
+            );
+
+            if (
+              eventsAreContiguous &&
+              eventSequence.current >= requiredSequence
+            ) {
+              return;
+            }
+          }
+
+          // The state endpoint remains authoritative even if activity keeps
+          // arriving during recovery. The next socket notification retries.
+        } catch (cause) {
+          setError(errorMessage(cause));
+        } finally {
+          recoveryInFlight.current = null;
+        }
+      })();
+
+      recoveryInFlight.current = recovery;
+      return recovery;
+    },
+    [applyConfirmedState, matchId],
+  );
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -285,12 +487,18 @@ export default function GameTestPage({
       subscribeToMatchUpdated((notification) => {
         if (
           notification.matchId === matchId &&
-          notification.stateVersion > stateVersion.current
+          (notification.stateVersion > stateVersion.current ||
+            notification.eventSequence > eventSequence.current)
         ) {
-          void refresh({ preserveError: true });
+          void recoverFromRealtime(notification.eventSequence);
         }
       }),
-    [matchId, refresh],
+    [matchId, recoverFromRealtime],
+  );
+
+  useEffect(
+    () => subscribeToRealtimeReconnect(() => void recoverFromRealtime()),
+    [recoverFromRealtime],
   );
 
   const actions = useMemo(() => state?.availableActions ?? [], [state]);
@@ -362,15 +570,10 @@ export default function GameTestPage({
   const isAbandoned = typeof state?.abandonedPlayerId === 'string';
   const abandonedByCurrentPlayer = state?.abandonedPlayerId === playerId;
   const isFinished = state?.status === 'finished';
-  const ownTableCard = tableCards.find((play) => play.playerId === playerId);
-  const rivalTableCards = tableCards.filter(
-    (play) => play.playerId !== playerId,
+  const seatedPlayers = useMemo(
+    () => seatedOpponentsAndPartners(state?.players, playerId),
+    [playerId, state?.players],
   );
-  const playedByRival =
-    round?.tricks
-      ?.flatMap((trick) => trick.plays)
-      .filter((play) => play.playerId !== playerId).length ?? 0;
-  const rivalCardsLeft = Math.max(0, 3 - playedByRival);
   const isOwnTurn =
     round?.currentPlayerId === playerId && playableCardIndexes.size > 0;
   const turnMessage = isAbandoned
@@ -505,39 +708,38 @@ export default function GameTestPage({
           </p>
         ) : null}
         <div className="mt-5 rounded-2xl border border-[#0c6956] bg-[#064638] p-4 shadow-inner sm:p-6">
-          <div className="text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#dfece5]">
-              Rival
-            </p>
-            <div className="mt-3 flex justify-center gap-2">
-              {Array.from({ length: rivalCardsLeft }, (_, index) => (
-                <PlayingCard key={index} hidden label="" />
-              ))}
-            </div>
-          </div>
-          <div className="mx-auto mt-6 grid min-h-36 max-w-md grid-cols-2 items-center gap-4 rounded-2xl border border-white/15 bg-[#05392e] p-4">
-            <div className="flex min-h-28 items-center justify-center">
-              {rivalTableCards.length > 0 ? (
-                <div className="flex flex-wrap justify-center gap-2">
-                  {rivalTableCards.map((play) => (
-                    <PlayingCard
-                      key={`${play.playerId}-${play.card.suit}-${String(play.card.value)}`}
-                      card={play.card}
-                    />
-                  ))}
+          <div className="mx-auto grid min-h-[25rem] max-w-4xl grid-cols-3 grid-rows-[auto_minmax(12rem,1fr)_auto] gap-3 rounded-2xl border border-white/15 bg-[#05392e] p-3 sm:min-h-[30rem] sm:p-5">
+            {seatedPlayers.map((player) => (
+              <TablePlayerSeat
+                key={player.id}
+                player={player}
+                ownTeamId={state?.teamId}
+                currentPlayerId={round?.currentPlayerId}
+                cardsLeft={remainingCardsForPlayer(player.id, round)}
+              />
+            ))}
+            <div className="col-start-2 row-start-2 flex min-h-32 min-w-0 items-center justify-center self-center rounded-2xl border border-white/10 bg-[#064638] p-3">
+              {tableCards.length > 0 ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {tableCards.map((play) => {
+                    const player = state?.players?.find(
+                      (candidate) => candidate.id === play.playerId,
+                    );
+                    return (
+                      <div
+                        key={`${play.playerId}-${play.card.suit}-${String(play.card.value)}`}
+                      >
+                        <PlayingCard card={play.card} compact />
+                        <p className="mt-1 max-w-16 truncate text-center text-[9px] font-semibold text-[#dfece5]">
+                          {player?.username ?? 'Jugador'}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <span className="text-center text-xs text-[#c9dbd3]">
-                  El rival todavía no jugó una carta.
-                </span>
-              )}
-            </div>
-            <div className="flex min-h-28 items-center justify-center border-l border-white/15">
-              {ownTableCard ? (
-                <PlayingCard card={ownTableCard.card} />
-              ) : (
-                <span className="text-center text-xs text-[#c9dbd3]">
-                  Tu carta jugada aparecerá acá.
+                  Las cartas jugadas aparecerán acá.
                 </span>
               )}
             </div>

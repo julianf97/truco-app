@@ -72,3 +72,32 @@ export function subscribeToMatchUpdated(
 export function subscribeToLobbyChanged(listener: () => void) {
   return subscribe('lobby:changed', listener);
 }
+
+// A reconnect can happen after this client missed one or more notifications.
+// Consumers must reconcile through the authorized HTTP endpoints instead of
+// treating the socket as a source of match state.
+export function subscribeToRealtimeReconnect(listener: () => void) {
+  const activeSocket = getSocket();
+  let connectedOnce = activeSocket.connected;
+
+  const handleConnect = () => {
+    if (connectedOnce) listener();
+    connectedOnce = true;
+  };
+
+  subscriberCount += 1;
+  activeSocket.on('connect', handleConnect);
+
+  if (!activeSocket.connected) {
+    activeSocket.connect();
+  }
+
+  return () => {
+    activeSocket.off('connect', handleConnect);
+    subscriberCount -= 1;
+
+    if (subscriberCount === 0) {
+      activeSocket.disconnect();
+    }
+  };
+}

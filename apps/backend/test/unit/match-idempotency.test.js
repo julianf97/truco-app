@@ -220,6 +220,7 @@ function createFixture({ persisted = false } = {}) {
       displayName: 'Uno',
       enginePlayerId: 'user:1',
       seatPosition: 1,
+      team: { engineTeamId: 'team:1' },
     },
     {
       id: 2,
@@ -229,6 +230,7 @@ function createFixture({ persisted = false } = {}) {
       displayName: 'Dos',
       enginePlayerId: 'user:2',
       seatPosition: 2,
+      team: { engineTeamId: 'team:2' },
     },
   ];
   const actor = matchPlayers.find((player) => player.userId === userId);
@@ -294,6 +296,8 @@ function createFixture({ persisted = false } = {}) {
       players: matchPlayers.map((player) => ({
         id: player.enginePlayerId,
         username: player.displayName,
+        seatPosition: player.seatPosition,
+        teamId: player.team.engineTeamId,
       })),
     },
     request: {

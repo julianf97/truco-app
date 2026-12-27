@@ -144,6 +144,8 @@ function buildRecoveryCases() {
             (playerId, index) => ({
               id: playerId,
               username: `Jugador ${index + 1}`,
+              seatPosition: index + 1,
+              teamId: index % 2 === 0 ? 'team:1' : 'team:2',
             }),
           ),
         },
@@ -288,6 +290,7 @@ function setFixture(recoveryCase) {
         displayName: `Jugador ${userId}`,
         enginePlayerId: `user:${userId}`,
         seatPosition: userId,
+        team: { engineTeamId: `team:${teamNumber}` },
       };
     },
   );
@@ -347,6 +350,8 @@ describe('match runtime recovery', () => {
     expect(state.players).toContainEqual({
       id: 'user:2',
       username: 'ricardo',
+      seatPosition: 2,
+      teamId: 'team:2',
     });
   });
 

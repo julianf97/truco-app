@@ -76,6 +76,8 @@ export interface GameTrickState {
 export interface GameMatchPlayer {
   id: string;
   username: string;
+  seatPosition: number;
+  teamId: string | null;
 }
 
 export interface GameTeamScore {

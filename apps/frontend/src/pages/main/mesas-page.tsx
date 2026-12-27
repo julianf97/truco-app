@@ -14,6 +14,7 @@ import LiveRoomCard from '../../components/main/live-room-card.js';
 import {
   subscribeToLobbyChanged,
   subscribeToMatchStarted,
+  subscribeToRealtimeReconnect,
 } from '../../realtime/socket-client.js';
 
 type ModalKind = 'create' | 'code' | null;
@@ -233,6 +234,11 @@ export default function MesasPage({
 
   useEffect(
     () => subscribeToLobbyChanged(() => void loadRooms(true)),
+    [loadRooms],
+  );
+
+  useEffect(
+    () => subscribeToRealtimeReconnect(() => void loadRooms(true)),
     [loadRooms],
   );
 

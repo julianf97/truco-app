@@ -28,8 +28,9 @@ const runtimes = new Map();
 const unavailableRuntimes = new Map();
 const enginePlayerId = (userId) => `user:${userId}`;
 const engineMatchId = (matchId) => `match:${matchId}`;
-const MATCH_PLAYER_USER_INCLUDE = [
+const MATCH_PLAYER_ROSTER_INCLUDE = [
   { model: User, as: 'user', attributes: ['username'] },
+  { model: MatchTeam, as: 'team', attributes: ['engineTeamId'] },
 ];
 
 function matchPlayerDisplayName(matchPlayer) {
@@ -255,16 +256,23 @@ function samePersistedEngineState(snapshotState, recoveredState) {
 }
 
 function playerRoster(matchPlayers) {
-  return matchPlayers.map((matchPlayer) => {
-    if (!matchPlayer.enginePlayerId) {
-      throw new Error('The persisted match player is invalid.');
-    }
+  return [...matchPlayers]
+    .sort((first, second) => first.seatPosition - second.seatPosition)
+    .map((matchPlayer) => {
+      if (
+        !matchPlayer.enginePlayerId ||
+        !Number.isInteger(matchPlayer.seatPosition)
+      ) {
+        throw new Error('The persisted match player is invalid.');
+      }
 
-    return {
-      id: matchPlayer.enginePlayerId,
-      username: matchPlayerDisplayName(matchPlayer),
-    };
-  });
+      return {
+        id: matchPlayer.enginePlayerId,
+        username: matchPlayerDisplayName(matchPlayer),
+        seatPosition: matchPlayer.seatPosition,
+        teamId: matchPlayer.team?.engineTeamId ?? null,
+      };
+    });
 }
 
 function toPrivateState(confirmed) {
@@ -321,7 +329,7 @@ async function findConfirmedClientAction(
       enginePlayerId: matchPlayer.enginePlayerId,
       matchPlayers: await MatchPlayer.findAll({
         where: { matchId },
-        include: MATCH_PLAYER_USER_INCLUDE,
+        include: MATCH_PLAYER_ROSTER_INCLUDE,
         transaction,
       }),
       stateVersion: match.stateVersion,
@@ -474,7 +482,7 @@ async function rebuildRuntime(
   });
   const matchPlayers = await MatchPlayer.findAll({
     where: { matchId },
-    include: MATCH_PLAYER_USER_INCLUDE,
+    include: MATCH_PLAYER_ROSTER_INCLUDE,
     transaction,
   });
   const matchTeams = await MatchTeam.findAll({
@@ -600,7 +608,7 @@ async function synchronizeProjection(match, engine, transaction) {
   const roundStates = engine.getRoundStates();
   const players = await MatchPlayer.findAll({
     where: { matchId: match.id },
-    include: MATCH_PLAYER_USER_INCLUDE,
+    include: MATCH_PLAYER_ROSTER_INCLUDE,
     transaction,
   });
   const playerByEngineId = new Map(
@@ -679,7 +687,7 @@ async function privateState(matchId, userId) {
     MatchPlayer.findOne({ where: { matchId, userId } }),
     MatchPlayer.findAll({
       where: { matchId },
-      include: MATCH_PLAYER_USER_INCLUDE,
+      include: MATCH_PLAYER_ROSTER_INCLUDE,
     }),
     getLastPersistedEventSequence(matchId),
   ]);
@@ -1208,7 +1216,7 @@ export async function executeAction(
 
         const participants = await MatchPlayer.findAll({
           where: { matchId },
-          include: MATCH_PLAYER_USER_INCLUDE,
+          include: MATCH_PLAYER_ROSTER_INCLUDE,
           transaction,
         });
 
