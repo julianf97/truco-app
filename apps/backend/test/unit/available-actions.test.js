@@ -187,7 +187,9 @@ describe('available actions', () => {
 
     match.execute({ type: 'FOLD', playerId: 'player:a:1' });
 
-    expect(match.getPrivateState('player:a:1').availableActions).toEqual([]);
+    expect(match.getPrivateState('player:a:1').availableActions).toEqual([
+      { type: 'ABANDON_MATCH', playerId: 'player:a:1' },
+    ]);
     expect(() =>
       match.execute({
         type: 'CALL_TRUCO',

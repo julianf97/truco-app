@@ -54,7 +54,9 @@ describe('fold during pending bets', () => {
     });
     match.execute({ type: 'FOLD', playerId: 'player:b:1' });
 
-    expect(match.getPrivateState('player:b:1').availableActions).toEqual([]);
+    expect(match.getPrivateState('player:b:1').availableActions).toEqual([
+      { type: 'ABANDON_MATCH', playerId: 'player:b:1' },
+    ]);
     expect(actionsFor(match, 'player:b:2', 'FOLD')).toHaveLength(1);
     expect(actionsFor(match, 'player:b:2', 'RESPOND_ENVIDO')).toHaveLength(2);
     expect(actionsFor(match, 'player:b:2', 'CALL_ENVIDO')).toEqual(

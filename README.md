@@ -38,7 +38,10 @@ npm run dev:frontend    # inicia Vite en http://localhost:5173
 npm run dev:backend     # inicia Express en http://localhost:3000
 npm run build           # compila paquetes y frontend; el backend JavaScript no requiere compilación
 npm run lint            # ejecuta ESLint
-npm run test            # ejecuta las pruebas iniciales de Express
+npm test                # ejecuta los tests deterministas del motor y backend
+npm run test:engine      # reglas e invariantes del motor de Truco
+npm run test:backend     # API, persistencia simulada y protocolo Socket.IO
+npm run test:db-integration # integracion PostgreSQL en DB_TEST_SCHEMA aislado
 npm run typecheck       # verifica TypeScript del frontend y los paquetes compartidos
 ```
 
