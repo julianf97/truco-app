@@ -1,5 +1,9 @@
 import { body, checkExact, param, query } from 'express-validator';
-import { PLAYER_COUNTS, TARGET_SCORES } from '../constants/constants.js';
+import {
+  PLAYER_COUNTS,
+  TARGET_SCORES,
+  TURN_DURATIONS,
+} from '../constants/constants.js';
 
 const roomId = param('roomId').isInt({ min: 1 }).toInt();
 const matchId = param('matchId').isInt({ min: 1 }).toInt();
@@ -20,6 +24,11 @@ export const createRoomValidation = [
   body('name').isString().trim().isLength({ min: 3, max: 255 }),
   body('maxPlayers').isInt().isIn(Object.values(PLAYER_COUNTS)).toInt(),
   body('targetScore').isInt().isIn(Object.values(TARGET_SCORES)).toInt(),
+  body('turnSeconds')
+    .optional()
+    .isInt()
+    .isIn(Object.values(TURN_DURATIONS))
+    .toInt(),
   body('florEnabled').isBoolean().toBoolean(),
   body('puntaYHachaEnabled').isBoolean().toBoolean(),
   body('visibility').optional().equals('public'),

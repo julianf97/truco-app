@@ -11,6 +11,7 @@ export interface GameRoom {
   status: RoomStatus;
   maxPlayers: 2 | 4 | 6;
   targetScore: 15 | 30;
+  turnSeconds: 15 | 20 | 30;
   florEnabled: boolean;
   puntaYHachaEnabled: boolean;
   visibility: 'public';
@@ -30,6 +31,7 @@ export interface CreateRoomInput {
   name: string;
   maxPlayers: 2 | 4 | 6;
   targetScore: 15 | 30;
+  turnSeconds: 15 | 20 | 30;
   florEnabled: boolean;
   puntaYHachaEnabled: boolean;
   visibility?: 'public';
@@ -96,6 +98,11 @@ export interface GameRoundState {
   flor?: GameBetState;
 }
 
+export interface GameTurnState {
+  durationSeconds: number;
+  deadlineAt: string | null;
+}
+
 export interface GameState {
   stateVersion: number;
   eventSequence: number;
@@ -113,6 +120,7 @@ export interface GameState {
   scores?: GameTeamScore[];
   rounds?: GameRoundState[];
   roundHistory?: GameRoundState[];
+  turn?: GameTurnState;
   [key: string]: unknown;
 }
 

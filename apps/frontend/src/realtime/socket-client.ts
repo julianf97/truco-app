@@ -17,6 +17,12 @@ export interface MatchUpdatedNotification {
 type RealtimeEvent = 'lobby:changed' | 'match:started' | 'match:updated';
 type RealtimeListener = (notification: MatchStartedNotification | MatchUpdatedNotification) => void;
 
+export type RealtimeConnectionStatus =
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'offline';
+
 let socket: Socket | null = null;
 let subscriberCount = 0;
 
@@ -99,5 +105,35 @@ export function subscribeToRealtimeReconnect(listener: () => void) {
     if (subscriberCount === 0) {
       activeSocket.disconnect();
     }
+  };
+}
+
+export function subscribeToRealtimeConnectionStatus(
+  listener: (status: RealtimeConnectionStatus) => void,
+) {
+  const activeSocket = getSocket();
+  const notify = (status: RealtimeConnectionStatus) => listener(status);
+  const handleConnect = () => notify('connected');
+  const handleReconnectAttempt = () => notify('reconnecting');
+  const handleDisconnect = () => notify('offline');
+  const handleConnectError = () => notify('offline');
+
+  subscriberCount += 1;
+  activeSocket.on('connect', handleConnect);
+  activeSocket.io.on('reconnect_attempt', handleReconnectAttempt);
+  activeSocket.on('disconnect', handleDisconnect);
+  activeSocket.on('connect_error', handleConnectError);
+
+  notify(activeSocket.connected ? 'connected' : 'connecting');
+  if (!activeSocket.connected) activeSocket.connect();
+
+  return () => {
+    activeSocket.off('connect', handleConnect);
+    activeSocket.io.off('reconnect_attempt', handleReconnectAttempt);
+    activeSocket.off('disconnect', handleDisconnect);
+    activeSocket.off('connect_error', handleConnectError);
+    subscriberCount -= 1;
+
+    if (subscriberCount === 0) activeSocket.disconnect();
   };
 }

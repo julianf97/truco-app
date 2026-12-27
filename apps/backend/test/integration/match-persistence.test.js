@@ -15,6 +15,7 @@ import {
   Match,
   MatchAction,
   MatchEvent,
+  MatchRound,
   MatchSnapshot,
   Room,
   RoomPlayer,
@@ -57,6 +58,7 @@ async function createStartedMatch() {
     visibility: 'public',
     maxPlayers: 2,
     targetScore: 15,
+    turnSeconds: 20,
     florEnabled: false,
     puntaYHachaEnabled: false,
   });
@@ -180,6 +182,40 @@ describeDatabase('match action persistence', () => {
         }),
       ]),
     );
+  });
+
+  test('persists per-round server turn deadlines and returns the same deadline after recovery', async () => {
+    const fixture = await createStartedMatch();
+    const initial = await getMatchState(fixture.matchId, fixture.ownerId);
+    const initialDeadline = initial.turn?.deadlineAt;
+
+    expect(initial.turn).toEqual({
+      durationSeconds: 20,
+      deadlineAt: expect.any(String),
+    });
+    expect(initialDeadline).not.toBeNull();
+
+    const next = await executeAction(fixture.matchId, fixture.ownerId, {
+      clientActionId: randomUUID(),
+      expectedVersion: fixture.stateVersion,
+      action: fixture.trucoAction,
+    });
+    const persistedRound = await MatchRound.findOne({
+      where: { matchId: fixture.matchId, roundNumber: 1 },
+    });
+    const recovered = await getMatchState(fixture.matchId, fixture.opponentId);
+
+    expect(next.turn).toEqual({
+      durationSeconds: 20,
+      deadlineAt: expect.any(String),
+    });
+    expect(Date.parse(next.turn?.deadlineAt ?? '')).toBeGreaterThanOrEqual(
+      Date.parse(initialDeadline ?? ''),
+    );
+    expect(persistedRound?.turnDeadlineAt?.toISOString()).toBe(
+      next.turn?.deadlineAt,
+    );
+    expect(recovered.turn).toEqual(next.turn);
   });
 
   test('recovers only public events after an exclusive cursor for match participants', async () => {

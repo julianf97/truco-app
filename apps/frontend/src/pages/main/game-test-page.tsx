@@ -14,7 +14,9 @@ import {
 } from '../../api/game-api.js';
 import {
   subscribeToMatchUpdated,
+  subscribeToRealtimeConnectionStatus,
   subscribeToRealtimeReconnect,
+  type RealtimeConnectionStatus,
 } from '../../realtime/socket-client.js';
 
 interface GameTestPageProps {
@@ -165,6 +167,29 @@ function pendingCallMessage(
         ? `Secuencia: ${calls.map(callLabel).join(' + ')}. Elegí si querés aceptar o no.`
         : 'Elegí si querés aceptar o no.',
   };
+}
+
+function connectionStatusPresentation(status: RealtimeConnectionStatus) {
+  const labels: Record<RealtimeConnectionStatus, string> = {
+    connected: 'En tiempo real',
+    connecting: 'Conectando',
+    reconnecting: 'Reconectando',
+    offline: 'Sin conexion',
+  };
+  const classNames: Record<RealtimeConnectionStatus, string> = {
+    connected: 'border-[#79b89b] bg-[#e7f0ea] text-[#075344]',
+    connecting: 'border-[#d8bc78] bg-[#fff8e8] text-[#765d2c]',
+    reconnecting: 'border-[#d8bc78] bg-[#fff8e8] text-[#765d2c]',
+    offline: 'border-[#e4aaa3] bg-[#fff1ef] text-[#a3372e]',
+  };
+
+  return { label: labels[status], className: classNames[status] };
+}
+
+function formatRemainingTurnTime(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  return `${String(minutes)}:${String(remainingSeconds).padStart(2, '0')}`;
 }
 
 function statusLabel(status: string | undefined) {
@@ -385,12 +410,16 @@ export default function GameTestPage({
   const [loading, setLoading] = useState(!initialState);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [connectionStatus, setConnectionStatus] =
+    useState<RealtimeConnectionStatus>('connecting');
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const clientActionIds = useRef(new Map<string, string>());
   const actionInFlight = useRef(false);
   const stateVersion = useRef(initialState?.stateVersion ?? 0);
   const eventSequence = useRef(initialState?.eventSequence ?? 0);
   const recoveryTargetSequence = useRef(initialState?.eventSequence ?? 0);
   const recoveryInFlight = useRef<Promise<void> | null>(null);
+  const refreshedExpiredDeadline = useRef<string | null>(null);
 
   const applyConfirmedState = useCallback((next: GameState) => {
     setState((current) =>
@@ -501,6 +530,44 @@ export default function GameTestPage({
     [recoverFromRealtime],
   );
 
+  useEffect(
+    () => subscribeToRealtimeConnectionStatus(setConnectionStatus),
+    [],
+  );
+
+  const turnDeadlineAt = state?.turn?.deadlineAt ?? null;
+  const remainingTurnSeconds = useMemo(() => {
+    if (!turnDeadlineAt) return null;
+    const deadline = Date.parse(turnDeadlineAt);
+    if (Number.isNaN(deadline)) return null;
+    return Math.max(0, Math.ceil((deadline - currentTime) / 1000));
+  }, [currentTime, turnDeadlineAt]);
+
+  useEffect(() => {
+    if (!turnDeadlineAt) return undefined;
+
+    const updateClock = () => setCurrentTime(Date.now());
+    updateClock();
+    const interval = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(interval);
+  }, [turnDeadlineAt]);
+
+  useEffect(() => {
+    if (
+      !turnDeadlineAt ||
+      remainingTurnSeconds !== 0 ||
+      refreshedExpiredDeadline.current === turnDeadlineAt
+    ) {
+      return;
+    }
+
+    // The deadline belongs to the server. This is only a one-time recovery
+    // fetch in case a real-time update was missed; it never resolves, folds,
+    // or otherwise mutates the match from the browser.
+    refreshedExpiredDeadline.current = turnDeadlineAt;
+    void refresh({ preserveError: true });
+  }, [refresh, remainingTurnSeconds, turnDeadlineAt]);
+
   const actions = useMemo(() => state?.availableActions ?? [], [state]);
   const hand = useMemo(
     () => (Array.isArray(state?.hand) ? state.hand.filter(isGameCard) : []),
@@ -587,6 +654,13 @@ export default function GameTestPage({
         : isOwnTurn
           ? 'Es tu turno'
           : 'Esperando jugada del rival';
+  const connectionPresentation = connectionStatusPresentation(connectionStatus);
+  const turnTimerLabel =
+    remainingTurnSeconds === null
+      ? null
+      : remainingTurnSeconds === 0
+        ? 'Tiempo agotado'
+        : `Tiempo: ${formatRemainingTurnTime(remainingTurnSeconds)}`;
 
   const submitAction = async (action: GameAction) => {
     if (actionInFlight.current || pendingAction) return;
@@ -652,9 +726,16 @@ export default function GameTestPage({
             Mesa #{matchId}
           </h1>
           <p className="mt-1 text-sm text-[#5f6963]">
-            Partida a {String(state?.targetScore ?? 30)} puntos · actualizá el
-            estado cuando juegue el rival.
+            Partida a {String(state?.targetScore ?? 30)} puntos - el estado se
+            sincroniza en tiempo real.
           </p>
+          <span
+            role="status"
+            aria-live="polite"
+            className={`mt-3 inline-flex rounded-lg border px-2.5 py-1 text-xs font-bold ${connectionPresentation.className}`}
+          >
+            {connectionPresentation.label}
+          </span>
         </div>
         <button
           type="button"
@@ -682,6 +763,18 @@ export default function GameTestPage({
               {isFinished ? 'Partida finalizada' : 'Partida en curso'}
             </p>
             <p className="mt-1 text-lg font-bold">{turnMessage}</p>
+            {turnTimerLabel ? (
+              <p
+                role="timer"
+                aria-live="polite"
+                className={`mt-2 text-sm font-bold ${remainingTurnSeconds === 0 ? 'text-[#f5c5bd]' : 'text-[#e0bd77]'}`}
+              >
+                {turnTimerLabel}
+                {remainingTurnSeconds === 0
+                  ? ' - verificando el estado confirmado'
+                  : ''}
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
             {(state?.scores ?? []).map((score) => (

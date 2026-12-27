@@ -1,4 +1,4 @@
-import { Flower2, Trash2, Trophy, UserRound, UsersRound } from 'lucide-react';
+import { Clock3, Flower2, Trash2, Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { GameRoom, RoomParticipant } from '../../api/game-api.js';
 import { EmptySeat } from './avatar.js';
 
@@ -179,6 +179,10 @@ export default function LiveRoomCard({
               {room.targetScore} pts.
             </span>
             <span className="inline-flex items-center gap-1">
+              <Clock3 className="size-3 text-[#b7873d]" />
+              {room.turnSeconds} seg.
+            </span>
+            <span className="inline-flex items-center gap-1">
               <Flower2 className="size-3 text-[#b7873d]" />
               {room.florEnabled ? 'Con flor' : 'Sin flor'}
             </span>
@@ -223,6 +227,10 @@ export default function LiveRoomCard({
           <span className="inline-flex items-center gap-1.5">
             <Trophy className="size-3.5 text-[#b7873d]" />A {room.targetScore}{' '}
             puntos
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Clock3 className="size-3.5 text-[#b7873d]" />
+            {room.turnSeconds} seg. por turno
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Flower2 className="size-3.5 text-[#b7873d]" />

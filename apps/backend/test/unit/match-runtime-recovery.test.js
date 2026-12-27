@@ -42,7 +42,9 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
     max: jest.fn(async () => 0),
   },
   MatchPlayer,
-  MatchRound: {},
+  MatchRound: {
+    findOne: jest.fn(async () => null),
+  },
   MatchSnapshot,
   MatchTeam,
   Room,
@@ -305,6 +307,7 @@ function setFixture(recoveryCase) {
       targetScore: 15,
       florEnabled: recoveryCase.options.florEnabled ?? false,
       puntaYHachaEnabled: false,
+      turnDurationSeconds: 30,
     },
     matchTeams: [
       { id: 1, matchId: 1, teamNumber: 1, engineTeamId: 'team:1' },
@@ -335,6 +338,7 @@ describe('match runtime recovery', () => {
       ...recoveryCase.expectedPrivateState,
       stateVersion: recoveryCase.actions.length + 1,
       eventSequence: 0,
+      turn: { durationSeconds: 30, deadlineAt: null },
     });
   });
 
@@ -364,6 +368,7 @@ describe('match runtime recovery', () => {
       ...recoveryCase.expectedPrivateState,
       stateVersion: recoveryCase.actions.length + 1,
       eventSequence: 0,
+      turn: { durationSeconds: 30, deadlineAt: null },
     });
   });
 

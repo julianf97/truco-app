@@ -1,7 +1,11 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Match as EngineMatch, Player, Team } from '@truco/game-engine';
-import { MATCH_STATUSES, ROOM_STATUSES } from '../constants/constants.js';
+import {
+  MATCH_STATUSES,
+  ROOM_STATUSES,
+  TURN_DURATIONS,
+} from '../constants/constants.js';
 import AppError from '../errors/app-error.js';
 import {
   Match,
@@ -32,6 +36,76 @@ const MATCH_PLAYER_ROSTER_INCLUDE = [
   { model: User, as: 'user', attributes: ['username'] },
   { model: MatchTeam, as: 'team', attributes: ['engineTeamId'] },
 ];
+const DEFAULT_TURN_DURATION_SECONDS = TURN_DURATIONS.THIRTY_SECONDS;
+
+function roomTurnDurationSeconds(room) {
+  if (room.turnSeconds == null) return DEFAULT_TURN_DURATION_SECONDS;
+
+  if (!Object.values(TURN_DURATIONS).includes(room.turnSeconds)) {
+    throw new Error('The room turn duration is invalid.');
+  }
+
+  return room.turnSeconds;
+}
+
+function matchTurnDurationSeconds(match) {
+  return Object.values(TURN_DURATIONS).includes(match.turnDurationSeconds)
+    ? match.turnDurationSeconds
+    : DEFAULT_TURN_DURATION_SECONDS;
+}
+
+function isTurnPending(matchState, round) {
+  return (
+    matchState.status === MATCH_STATUSES.IN_PROGRESS &&
+    round.status === 'playing' &&
+    typeof round.currentPlayerId === 'string'
+  );
+}
+
+function nextTurnDeadline(match, now = new Date()) {
+  return new Date(now.getTime() + matchTurnDurationSeconds(match) * 1000);
+}
+
+function toDeadlineIsoString(value) {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+  return null;
+}
+
+async function turnMetadataForPlayer({
+  match,
+  engine,
+  enginePlayerId: currentEnginePlayerId,
+  transaction,
+  roundsByNumber = null,
+}) {
+  const turnDurationSeconds = matchTurnDurationSeconds(match);
+  if (engine.getStatus() !== MATCH_STATUSES.IN_PROGRESS) {
+    return { turnDurationSeconds, turnDeadlineAt: null };
+  }
+
+  let roundNumber;
+  try {
+    roundNumber = engine.getActiveRoundNumberForPlayer(currentEnginePlayerId);
+  } catch {
+    return { turnDurationSeconds, turnDeadlineAt: null };
+  }
+
+  const round =
+    roundsByNumber?.get(roundNumber) ??
+    (await MatchRound.findOne({
+      where: { matchId: match.id, roundNumber },
+      transaction,
+    }));
+
+  return {
+    turnDurationSeconds,
+    turnDeadlineAt: toDeadlineIsoString(round?.turnDeadlineAt),
+  };
+}
 
 function matchPlayerDisplayName(matchPlayer) {
   return (
@@ -281,6 +355,10 @@ function toPrivateState(confirmed) {
     players: playerRoster(confirmed.matchPlayers),
     stateVersion: confirmed.stateVersion,
     eventSequence: confirmed.eventSequence,
+    turn: {
+      durationSeconds: confirmed.turnDurationSeconds,
+      deadlineAt: confirmed.turnDeadlineAt,
+    },
   };
 }
 
@@ -322,10 +400,18 @@ async function findConfirmedClientAction(
 
   assertMatchingClientAction(existing, matchPlayer, action);
 
+  const engine = await rebuildRuntime(matchId, transaction, match);
+  const turn = await turnMetadataForPlayer({
+    match,
+    engine,
+    enginePlayerId: matchPlayer.enginePlayerId,
+    transaction,
+  });
+
   return {
     matchPlayer,
     confirmed: {
-      engine: await rebuildRuntime(matchId, transaction, match),
+      engine,
       enginePlayerId: matchPlayer.enginePlayerId,
       matchPlayers: await MatchPlayer.findAll({
         where: { matchId },
@@ -334,6 +420,8 @@ async function findConfirmedClientAction(
       }),
       stateVersion: match.stateVersion,
       eventSequence: await getLastPersistedEventSequence(matchId, transaction),
+      turnDurationSeconds: turn.turnDurationSeconds,
+      turnDeadlineAt: turn.turnDeadlineAt,
     },
   };
 }
@@ -603,7 +691,12 @@ export async function restoreActiveMatchRuntimes() {
   }
 }
 
-async function synchronizeProjection(match, engine, transaction) {
+async function synchronizeProjection(
+  match,
+  engine,
+  transaction,
+  { resetTurnDeadlineForRoundNumber = null } = {},
+) {
   const state = engine.getPublicState();
   const roundStates = engine.getRoundStates();
   const players = await MatchPlayer.findAll({
@@ -646,10 +739,18 @@ async function synchronizeProjection(match, engine, transaction) {
       transaction,
     });
     const now = new Date();
+    const shouldResetTurnDeadline =
+      resetTurnDeadlineForRoundNumber === roundNumber || !existingRound;
+    const turnDeadlineAt = isTurnPending(state, round)
+      ? shouldResetTurnDeadline || !existingRound.turnDeadlineAt
+        ? nextTurnDeadline(match, now)
+        : existingRound.turnDeadlineAt
+      : null;
     const timestamps = {
       startedAt: existingRound?.startedAt ?? now,
       finishedAt:
         round.status === 'finished' ? (existingRound?.finishedAt ?? now) : null,
+      turnDeadlineAt,
     };
     const persistedRound = existingRound
       ? await existingRound.update(
@@ -683,7 +784,9 @@ async function synchronizeProjection(match, engine, transaction) {
 
 async function privateState(matchId, userId) {
   const [match, matchPlayer, matchPlayers, eventSequence] = await Promise.all([
-    Match.findByPk(matchId, { attributes: ['id', 'stateVersion', 'status'] }),
+    Match.findByPk(matchId, {
+      attributes: ['id', 'stateVersion', 'status', 'turnDurationSeconds'],
+    }),
     MatchPlayer.findOne({ where: { matchId, userId } }),
     MatchPlayer.findAll({
       where: { matchId },
@@ -703,12 +806,20 @@ async function privateState(matchId, userId) {
     unavailableRuntimes.delete(matchId);
   }
 
+  const turn = await turnMetadataForPlayer({
+    match,
+    engine,
+    enginePlayerId: matchPlayer.enginePlayerId,
+  });
+
   return toPrivateState({
     engine,
     enginePlayerId: matchPlayer.enginePlayerId,
     matchPlayers,
     stateVersion: match.stateVersion,
     eventSequence,
+    turnDurationSeconds: turn.turnDurationSeconds,
+    turnDeadlineAt: turn.turnDeadlineAt,
   });
 }
 
@@ -844,6 +955,7 @@ async function startRoomInTransaction(room, players, stateUserId, transaction) {
       engineMatchId: randomUUID(),
       stateVersion: 1,
       engineSeed: randomInt(1, 2147483647),
+      turnDurationSeconds: roomTurnDurationSeconds(room),
       roomId: room.id,
       status: MATCH_STATUSES.IN_PROGRESS,
       playerCount: room.maxPlayers,
@@ -885,7 +997,18 @@ async function startRoomInTransaction(room, players, stateUserId, transaction) {
     retainInitialEvents: true,
   });
   const initialEvents = engine.drainEvents();
-  const { state } = await synchronizeProjection(match, engine, transaction);
+  const { state, roundsByNumber } = await synchronizeProjection(
+    match,
+    engine,
+    transaction,
+  );
+  const turn = await turnMetadataForPlayer({
+    match,
+    engine,
+    enginePlayerId: enginePlayerId(stateUserId),
+    transaction,
+    roundsByNumber,
+  });
   await MatchSnapshot.create(
     {
       matchId: match.id,
@@ -916,6 +1039,8 @@ async function startRoomInTransaction(room, players, stateUserId, transaction) {
       matchPlayers,
       stateVersion: match.stateVersion,
       eventSequence,
+      turnDurationSeconds: turn.turnDurationSeconds,
+      turnDeadlineAt: turn.turnDeadlineAt,
     }),
     engine,
     participantUserIds: players.map((player) => player.userId),
@@ -1165,6 +1290,7 @@ export async function executeAction(
           match,
           engine,
           transaction,
+          { resetTurnDeadlineForRoundNumber: activeRoundNumber },
         );
         if (action.type === 'ABANDON_MATCH' && match.roomId) {
           const room = await Room.findByPk(match.roomId, {
@@ -1219,6 +1345,13 @@ export async function executeAction(
           include: MATCH_PLAYER_ROSTER_INCLUDE,
           transaction,
         });
+        const turn = await turnMetadataForPlayer({
+          match,
+          engine,
+          enginePlayerId: matchPlayer.enginePlayerId,
+          transaction,
+          roundsByNumber,
+        });
 
         return {
           engine,
@@ -1229,6 +1362,8 @@ export async function executeAction(
             matchId,
             transaction,
           ),
+          turnDurationSeconds: turn.turnDurationSeconds,
+          turnDeadlineAt: turn.turnDeadlineAt,
           participantUserIds: participants.map((participant) => participant.userId),
           lobbyChanged: action.type === 'ABANDON_MATCH',
         };

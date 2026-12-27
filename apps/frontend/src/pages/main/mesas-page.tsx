@@ -43,6 +43,7 @@ function Modal({
   const [name, setName] = useState('Mesa de práctica');
   const [maxPlayers, setMaxPlayers] = useState<2 | 4 | 6>(2);
   const [targetScore, setTargetScore] = useState<15 | 30>(30);
+  const [turnSeconds, setTurnSeconds] = useState<15 | 20 | 30>(30);
   const [florEnabled, setFlorEnabled] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +56,7 @@ function Modal({
         name,
         maxPlayers,
         targetScore,
+        turnSeconds,
         florEnabled,
         puntaYHachaEnabled: false,
         visibility: 'public',
@@ -125,6 +127,20 @@ function Modal({
               >
                 <option value={15}>15 puntos</option>
                 <option value={30}>30 puntos</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm font-semibold text-[#303834]">
+              Tiempo por turno
+              <select
+                value={turnSeconds}
+                onChange={(event) =>
+                  setTurnSeconds(Number(event.target.value) as 15 | 20 | 30)
+                }
+                className="h-11 rounded-lg border border-[#d8d5cc] bg-white px-3 font-normal"
+              >
+                <option value={15}>15 segundos</option>
+                <option value={20}>20 segundos</option>
+                <option value={30}>30 segundos</option>
               </select>
             </label>
             <label className="flex items-center gap-2 text-sm font-semibold text-[#303834]">

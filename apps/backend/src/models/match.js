@@ -3,6 +3,7 @@ import {
   MATCH_STATUSES,
   PLAYER_COUNTS,
   TARGET_SCORES,
+  TURN_DURATIONS,
 } from '../constants/constants.js';
 import { sequelize } from '../db/index.js';
 
@@ -55,6 +56,16 @@ const Match = sequelize.define(
       defaultValue: 1,
       validate: {
         min: 1,
+      },
+    },
+
+    // Immutable per-match time budget used to calculate persisted turn deadlines.
+    turnDurationSeconds: {
+      type: DataTypes.SMALLINT,
+      allowNull: false,
+      defaultValue: TURN_DURATIONS.THIRTY_SECONDS,
+      validate: {
+        isIn: [Object.values(TURN_DURATIONS)],
       },
     },
 

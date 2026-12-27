@@ -246,6 +246,7 @@ function createFixture({ persisted = false } = {}) {
       targetScore: 15,
       florEnabled: false,
       puntaYHachaEnabled: false,
+      turnDurationSeconds: 30,
       update: jest.fn(async (values) => Object.assign(fixture.match, values)),
     },
     room: {
@@ -254,6 +255,7 @@ function createFixture({ persisted = false } = {}) {
       targetScore: 15,
       florEnabled: false,
       puntaYHachaEnabled: false,
+      turnDurationSeconds: 30,
       update: jest.fn(async (values) => Object.assign(fixture.room, values)),
     },
     roomPlayers: [
@@ -342,6 +344,7 @@ describe('match action idempotency', () => {
       ...fixture.expectedState,
       stateVersion: 2,
       eventSequence: 0,
+      turn: { durationSeconds: 30, deadlineAt: null },
     });
     expect(MatchAction.create).not.toHaveBeenCalled();
     expect(MatchSnapshot.create).not.toHaveBeenCalled();
@@ -516,11 +519,17 @@ describe('match action idempotency', () => {
       throw error;
     };
 
-    await expect(executeRequest()).resolves.toEqual({
-      ...fixture.expectedState,
-      stateVersion: 2,
-      eventSequence: 0,
-    });
+    await expect(executeRequest()).resolves.toEqual(
+      expect.objectContaining({
+        ...fixture.expectedState,
+        stateVersion: 2,
+        eventSequence: 0,
+        turn: {
+          durationSeconds: 30,
+          deadlineAt: expect.any(String),
+        },
+      }),
+    );
 
     expect(MatchAction.create).toHaveBeenCalledTimes(1);
     expect(MatchSnapshot.create).not.toHaveBeenCalled();

@@ -25,6 +25,12 @@ export const TARGET_SCORES = {
   THIRTY: 30,
 };
 
+export const TURN_DURATIONS = {
+  FIFTEEN_SECONDS: 15,
+  TWENTY_SECONDS: 20,
+  THIRTY_SECONDS: 30,
+};
+
 export const MATCH_STATUSES = {
   PENDING: 'pending',
   IN_PROGRESS: 'in_progress',

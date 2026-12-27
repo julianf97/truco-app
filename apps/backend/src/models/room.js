@@ -4,6 +4,7 @@ import {
   ROOM_STATUSES,
   ROOM_VISIBILITIES,
   TARGET_SCORES,
+  TURN_DURATIONS,
 } from '../constants/constants.js';
 import { sequelize } from '../db/index.js';
 
@@ -70,6 +71,15 @@ const Room = sequelize.define(
       allowNull: false,
       validate: {
         isIn: [Object.values(TARGET_SCORES)],
+      },
+    },
+
+    turnSeconds: {
+      type: DataTypes.SMALLINT,
+      allowNull: false,
+      defaultValue: TURN_DURATIONS.THIRTY_SECONDS,
+      validate: {
+        isIn: [Object.values(TURN_DURATIONS)],
       },
     },
 

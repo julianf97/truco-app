@@ -75,6 +75,14 @@ const MatchRound = sequelize.define(
       type: DataTypes.DATE,
       allowNull: true,
     },
+
+    // The server-owned deadline for the currently pending turn in this round.
+    // It is presentation/scheduling metadata only: expiry never mutates the
+    // game engine unless an explicit server timeout rule is introduced.
+    turnDeadlineAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
   },
   {
     schema:
