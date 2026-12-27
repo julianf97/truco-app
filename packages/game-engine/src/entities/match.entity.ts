@@ -647,6 +647,9 @@ export class Match {
         winnerTeamId: trick.isFinished()
           ? (trick.getWinningTeam()?.id ?? null)
           : null,
+        winnerPlayerIds: trick.isFinished() && !trick.isDraw()
+          ? trick.getWinningPlayers().map((player) => player.id)
+          : [],
       })),
 
       envido: {

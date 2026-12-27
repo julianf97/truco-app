@@ -28,6 +28,17 @@ const runtimes = new Map();
 const unavailableRuntimes = new Map();
 const enginePlayerId = (userId) => `user:${userId}`;
 const engineMatchId = (matchId) => `match:${matchId}`;
+const MATCH_PLAYER_USER_INCLUDE = [
+  { model: User, as: 'user', attributes: ['username'] },
+];
+
+function matchPlayerDisplayName(matchPlayer) {
+  return (
+    matchPlayer.displayName ??
+    matchPlayer.user?.username ??
+    `Jugador ${matchPlayer.userId}`
+  );
+}
 
 function notFound(resource) {
   return new AppError(`${resource} was not found.`, 404, 'RESOURCE_NOT_FOUND');
@@ -145,7 +156,10 @@ function createEngine(
     seats.add(matchPlayer.seatPosition);
     enginePlayerIds.add(matchPlayer.enginePlayerId);
     team.addPlayer(
-      new Player(matchPlayer.enginePlayerId, `Jugador ${matchPlayer.userId}`),
+      new Player(
+        matchPlayer.enginePlayerId,
+        matchPlayerDisplayName(matchPlayer),
+      ),
     );
   }
 
@@ -191,6 +205,77 @@ function sameState(first, second) {
   return isDeepStrictEqual(first, second);
 }
 
+// Snapshots written before trick winners were serialized remain valid after
+// this presentation-only state addition. New snapshots retain the full shape.
+function withoutTrickWinnerPlayerIds(state) {
+  if (!isRecord(state) || !Array.isArray(state.rounds)) return state;
+
+  return {
+    ...state,
+    rounds: state.rounds.map((round) => {
+      if (!isRecord(round) || !Array.isArray(round.tricks)) return round;
+
+      return {
+        ...round,
+        tricks: round.tricks.map((trick) => {
+          if (!isRecord(trick)) return trick;
+          const legacyTrick = { ...trick };
+          delete legacyTrick.winnerPlayerIds;
+          return legacyTrick;
+        }),
+      };
+    }),
+  };
+}
+
+function snapshotIncludesTrickWinnerPlayerIds(state) {
+  return (
+    isRecord(state) &&
+    Array.isArray(state.rounds) &&
+    state.rounds.some(
+      (round) =>
+        isRecord(round) &&
+        Array.isArray(round.tricks) &&
+        round.tricks.some(
+          (trick) => isRecord(trick) && 'winnerPlayerIds' in trick,
+        ),
+    )
+  );
+}
+
+function samePersistedEngineState(snapshotState, recoveredState) {
+  if (snapshotIncludesTrickWinnerPlayerIds(snapshotState)) {
+    return sameState(snapshotState, recoveredState);
+  }
+
+  return sameState(
+    withoutTrickWinnerPlayerIds(snapshotState),
+    withoutTrickWinnerPlayerIds(recoveredState),
+  );
+}
+
+function playerRoster(matchPlayers) {
+  return matchPlayers.map((matchPlayer) => {
+    if (!matchPlayer.enginePlayerId) {
+      throw new Error('The persisted match player is invalid.');
+    }
+
+    return {
+      id: matchPlayer.enginePlayerId,
+      username: matchPlayerDisplayName(matchPlayer),
+    };
+  });
+}
+
+function toPrivateState(confirmed) {
+  return {
+    ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
+    players: playerRoster(confirmed.matchPlayers),
+    stateVersion: confirmed.stateVersion,
+    eventSequence: confirmed.eventSequence,
+  };
+}
+
 function isUniqueConstraintError(error) {
   return error?.name === 'SequelizeUniqueConstraintError';
 }
@@ -234,6 +319,11 @@ async function findConfirmedClientAction(
     confirmed: {
       engine: await rebuildRuntime(matchId, transaction, match),
       enginePlayerId: matchPlayer.enginePlayerId,
+      matchPlayers: await MatchPlayer.findAll({
+        where: { matchId },
+        include: MATCH_PLAYER_USER_INCLUDE,
+        transaction,
+      }),
       stateVersion: match.stateVersion,
       eventSequence: await getLastPersistedEventSequence(matchId, transaction),
     },
@@ -253,11 +343,7 @@ function publishConfirmedRuntime(matchId, confirmed) {
     });
   }
 
-  return {
-    ...confirmed.engine.getPrivateState(confirmed.enginePlayerId),
-    stateVersion: confirmed.stateVersion,
-    eventSequence: confirmed.eventSequence,
-  };
+  return toPrivateState(confirmed);
 }
 
 async function getLastPersistedEventSequence(matchId, transaction) {
@@ -388,6 +474,7 @@ async function rebuildRuntime(
   });
   const matchPlayers = await MatchPlayer.findAll({
     where: { matchId },
+    include: MATCH_PLAYER_USER_INCLUDE,
     transaction,
   });
   const matchTeams = await MatchTeam.findAll({
@@ -427,7 +514,10 @@ async function rebuildRuntime(
     engine.drainEvents();
   }
 
-  if (snapshot && !sameState(snapshot.state, engine.getPublicState())) {
+  if (
+    snapshot &&
+    !samePersistedEngineState(snapshot.state, engine.getPublicState())
+  ) {
     throw new Error(
       'El estado recuperado no coincide con el último snapshot persistido.',
     );
@@ -510,6 +600,7 @@ async function synchronizeProjection(match, engine, transaction) {
   const roundStates = engine.getRoundStates();
   const players = await MatchPlayer.findAll({
     where: { matchId: match.id },
+    include: MATCH_PLAYER_USER_INCLUDE,
     transaction,
   });
   const playerByEngineId = new Map(
@@ -583,9 +674,13 @@ async function synchronizeProjection(match, engine, transaction) {
 }
 
 async function privateState(matchId, userId) {
-  const [match, matchPlayer, eventSequence] = await Promise.all([
+  const [match, matchPlayer, matchPlayers, eventSequence] = await Promise.all([
     Match.findByPk(matchId, { attributes: ['id', 'stateVersion', 'status'] }),
     MatchPlayer.findOne({ where: { matchId, userId } }),
+    MatchPlayer.findAll({
+      where: { matchId },
+      include: MATCH_PLAYER_USER_INCLUDE,
+    }),
     getLastPersistedEventSequence(matchId),
   ]);
   if (!match) throw notFound('Match');
@@ -600,11 +695,13 @@ async function privateState(matchId, userId) {
     unavailableRuntimes.delete(matchId);
   }
 
-  return {
-    ...engine.getPrivateState(matchPlayer.enginePlayerId),
+  return toPrivateState({
+    engine,
+    enginePlayerId: matchPlayer.enginePlayerId,
+    matchPlayers,
     stateVersion: match.stateVersion,
     eventSequence,
-  };
+  });
 }
 
 export async function listRooms() {
@@ -722,6 +819,18 @@ export async function deleteRoomForDevelopment(roomId) {
 }
 
 async function startRoomInTransaction(room, players, stateUserId, transaction) {
+  const users = await User.findAll({
+    where: { id: players.map((player) => player.userId) },
+    attributes: ['id', 'username'],
+    transaction,
+  });
+  const userNamesById = new Map(
+    users.map((user) => [user.id, user.username]),
+  );
+  if (userNamesById.size !== players.length) {
+    throw new Error('The room roster has an unavailable user.');
+  }
+
   const match = await Match.create(
     {
       engineMatchId: randomUUID(),
@@ -747,12 +856,16 @@ async function startRoomInTransaction(room, players, stateUserId, transaction) {
   );
   const matchPlayers = [];
   for (const player of players) {
+    const displayName = userNamesById.get(player.userId);
+    if (!displayName) throw new Error('The room roster has an invalid user.');
+
     matchPlayers.push(
       await MatchPlayer.create(
         {
           matchId: match.id,
           matchTeamId: player.teamNumber === 1 ? teamOne.id : teamTwo.id,
           userId: player.userId,
+          displayName,
           enginePlayerId: enginePlayerId(player.userId),
           seatPosition: player.seatPosition,
         },
@@ -789,11 +902,13 @@ async function startRoomInTransaction(room, players, stateUserId, transaction) {
 
   return {
     matchId: match.id,
-    state: {
-      ...engine.getPrivateState(enginePlayerId(stateUserId)),
+    state: toPrivateState({
+      engine,
+      enginePlayerId: enginePlayerId(stateUserId),
+      matchPlayers,
       stateVersion: match.stateVersion,
       eventSequence,
-    },
+    }),
     engine,
     participantUserIds: players.map((player) => player.userId),
   };
@@ -1093,13 +1208,14 @@ export async function executeAction(
 
         const participants = await MatchPlayer.findAll({
           where: { matchId },
-          attributes: ['userId'],
+          include: MATCH_PLAYER_USER_INCLUDE,
           transaction,
         });
 
         return {
           engine,
           enginePlayerId: matchPlayer.enginePlayerId,
+          matchPlayers: participants,
           stateVersion: nextStateVersion,
           eventSequence: await getLastPersistedEventSequence(
             matchId,

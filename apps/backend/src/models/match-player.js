@@ -38,6 +38,18 @@ const MatchPlayer = sequelize.define(
       },
     },
 
+    // Immutable display name captured when the match starts. Recovery and
+    // history must not depend on a mutable user profile or room roster.
+    displayName: {
+      type: DataTypes.STRING(255),
+      // Legacy matches predate this snapshot. New match creation always
+      // supplies it; null is retained only so existing matches can recover.
+      allowNull: true,
+      validate: {
+        notEmpty: true,
+      },
+    },
+
     enginePlayerId: {
       type: DataTypes.STRING(255),
       allowNull: false,

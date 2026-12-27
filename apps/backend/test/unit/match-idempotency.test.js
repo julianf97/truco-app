@@ -125,6 +125,18 @@ const RoomPlayer = {
     fixture.roomPlayers.find((player) => player.userId === userId) ?? null,
   ),
 };
+const User = {
+  findAll: jest.fn(async ({ where: { id } }) =>
+    fixture.roomPlayers
+      .filter((player) => id.includes(player.userId))
+      .map((player) =>
+        player.user ?? {
+          id: player.userId,
+          username: `Jugador ${player.userId}`,
+        },
+      ),
+  ),
+};
 
 const transaction = { LOCK: { UPDATE: 'UPDATE' } };
 const sequelize = {
@@ -141,7 +153,7 @@ jest.unstable_mockModule('../../src/models/index.js', () => ({
   MatchTeam,
   Room,
   RoomPlayer,
-  User: {},
+  User,
 }));
 jest.unstable_mockModule('../../src/db/index.js', () => ({ sequelize }));
 
@@ -205,6 +217,7 @@ function createFixture({ persisted = false } = {}) {
       matchId: 1,
       matchTeamId: 1,
       userId: 1,
+      displayName: 'Uno',
       enginePlayerId: 'user:1',
       seatPosition: 1,
     },
@@ -213,6 +226,7 @@ function createFixture({ persisted = false } = {}) {
       matchId: 1,
       matchTeamId: 2,
       userId: 2,
+      displayName: 'Dos',
       enginePlayerId: 'user:2',
       seatPosition: 2,
     },
@@ -275,7 +289,13 @@ function createFixture({ persisted = false } = {}) {
     snapshots: [],
     events: [],
     publicStateAfterAction: engine.getPublicState(),
-    expectedState: engine.getPrivateState(playerId),
+    expectedState: {
+      ...engine.getPrivateState(playerId),
+      players: matchPlayers.map((player) => ({
+        id: player.enginePlayerId,
+        username: player.displayName,
+      })),
+    },
     request: {
       matchId: 1,
       userId,

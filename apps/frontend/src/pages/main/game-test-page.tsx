@@ -163,6 +163,24 @@ function teamLabel(
   return teamId === ownTeamId ? 'Tu equipo' : 'El equipo rival';
 }
 
+function trickWinnerLabel(
+  trick: NonNullable<GameRoundState['tricks']>[number],
+  state: GameState | null,
+) {
+  if (trick.winnerTeamId === null) return 'Parda';
+
+  const playerNames = (trick.winnerPlayerIds ?? [])
+    .map(
+      (playerId) =>
+        state?.players?.find((player) => player.id === playerId)?.username,
+    )
+    .filter((username): username is string => Boolean(username));
+
+  if (playerNames.length > 0) return `Ganó ${playerNames.join(' y ')}`;
+
+  return `Ganó ${teamLabel(trick.winnerTeamId, state?.teamId)}`;
+}
+
 function PlayingCard({
   card,
   hidden = false,
@@ -543,7 +561,7 @@ export default function GameTestPage({
                       className="rounded-xl border border-white/10 bg-[#05392e] p-3"
                     >
                       <p className="text-center text-[10px] font-bold uppercase tracking-[0.12em] text-[#c9dbd3]">
-                        Baza {String(index + 1)}
+                        Baza {String(index + 1)} · {trickWinnerLabel(trick, state)}
                       </p>
                       <div className="mt-2 flex min-h-24 flex-wrap items-center justify-center gap-2">
                         {rivalPlays.map((play, playIndex) => (

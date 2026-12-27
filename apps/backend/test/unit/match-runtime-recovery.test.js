@@ -138,7 +138,15 @@ function buildRecoveryCases() {
         options,
         actions: [...actions],
         expectedPublicState: engine.getPublicState(),
-        expectedPrivateState: engine.getPrivateState('user:1'),
+        expectedPrivateState: {
+          ...engine.getPrivateState('user:1'),
+          players: playerIds(options.playersPerTeam ?? 1).map(
+            (playerId, index) => ({
+              id: playerId,
+              username: `Jugador ${index + 1}`,
+            }),
+          ),
+        },
       });
     }
   };
@@ -277,6 +285,7 @@ function setFixture(recoveryCase) {
         matchId: 1,
         matchTeamId: teamNumber,
         userId,
+        displayName: `Jugador ${userId}`,
         enginePlayerId: `user:${userId}`,
         seatPosition: userId,
       };
@@ -310,6 +319,37 @@ function setFixture(recoveryCase) {
 }
 
 describe('match runtime recovery', () => {
+  test('accepts snapshots written before trick winner ids were serialized', async () => {
+    const recoveryCase = buildRecoveryCases()[0];
+    setFixture(recoveryCase);
+    for (const round of fixture.snapshot.state.rounds) {
+      for (const trick of round.tricks) delete trick.winnerPlayerIds;
+    }
+
+    await restoreActiveMatchRuntimes();
+
+    await expect(getMatchState(1, 1)).resolves.toEqual({
+      ...recoveryCase.expectedPrivateState,
+      stateVersion: recoveryCase.actions.length + 1,
+      eventSequence: 0,
+    });
+  });
+
+  test('uses the associated username for a legacy roster without a display-name snapshot', async () => {
+    const recoveryCase = buildRecoveryCases()[0];
+    setFixture(recoveryCase);
+    fixture.matchPlayers[1].displayName = null;
+    fixture.matchPlayers[1].user = { username: 'ricardo' };
+
+    await restoreActiveMatchRuntimes();
+
+    const state = await getMatchState(1, 1);
+    expect(state.players).toContainEqual({
+      id: 'user:2',
+      username: 'ricardo',
+    });
+  });
+
   test.each(buildRecoveryCases())('$name', async (recoveryCase) => {
     setFixture(recoveryCase);
 

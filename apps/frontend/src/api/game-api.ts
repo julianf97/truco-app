@@ -70,6 +70,12 @@ export interface GamePlayedCard {
 export interface GameTrickState {
   plays: GamePlayedCard[];
   winnerTeamId: string | null;
+  winnerPlayerIds?: string[];
+}
+
+export interface GameMatchPlayer {
+  id: string;
+  username: string;
 }
 
 export interface GameTeamScore {
@@ -101,6 +107,7 @@ export interface GameState {
   hand?: unknown[];
   envidoPoints?: number;
   florPoints?: number | null;
+  players?: GameMatchPlayer[];
   scores?: GameTeamScore[];
   rounds?: GameRoundState[];
   roundHistory?: GameRoundState[];

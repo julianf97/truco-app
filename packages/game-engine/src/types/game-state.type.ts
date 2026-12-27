@@ -26,6 +26,12 @@ export interface PlayedCardState {
 export interface TrickState {
   readonly plays: readonly PlayedCardState[];
   readonly winnerTeamId: string | null;
+  /**
+   * Players with the highest card rank when the trick is complete. The list is
+   * empty for a parda between teams and can contain multiple players when the
+   * winning team ties internally.
+   */
+  readonly winnerPlayerIds: readonly string[];
 }
 export interface RoundState {
   readonly status: RoundStatus;
