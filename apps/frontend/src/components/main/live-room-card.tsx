@@ -80,7 +80,20 @@ export default function LiveRoomCard({
     length: Math.max(room.maxPlayers - players.length, 0),
   });
   const action =
-    room.status === 'playing' ? (
+    room.status === 'closed' ? (
+      isParticipant && room.completedMatchId ? (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => onOpenMatch(room.completedMatchId!)}
+          className="rounded-lg border border-[#0a604d] bg-[#e7f0ea] px-4 py-2 text-sm font-bold text-[#075344] shadow-sm disabled:opacity-55"
+        >
+          Ver resultado
+        </button>
+      ) : (
+        <span className="text-xs font-semibold text-[#68716d]">Mesa cerrada</span>
+      )
+    ) : room.status === 'playing' ? (
       isParticipant && room.activeMatchId ? (
         <button
           type="button"

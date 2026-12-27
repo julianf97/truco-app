@@ -251,6 +251,7 @@ function createFixture({ persisted = false } = {}) {
     },
     room: {
       id: 1,
+      ownerId: 1,
       status: 'playing',
       targetScore: 15,
       florEnabled: false,
@@ -505,6 +506,61 @@ describe('match action idempotency', () => {
         }),
       ]),
     );
+  });
+
+  test('closes the room after a normally completed match and preserves its final history', async () => {
+    createFixture();
+    const replay = createEngine(fixture.match.engineSeed);
+    let commandCount = 0;
+
+    while (replay.getPublicState().status === 'in_progress') {
+      const fold = ['user:1', 'user:2']
+        .flatMap((playerId) => replay.getPrivateState(playerId).availableActions)
+        .find((action) => action.type === 'FOLD');
+      if (!fold) throw new Error('The normal-completion fixture needs a fold.');
+
+      const { playerId, ...action } = fold;
+      commandCount += 1;
+      await executeAction(1, Number(playerId.replace('user:', '')), {
+        clientActionId: `00000000-0000-4000-8000-${String(commandCount).padStart(12, '0')}`,
+        expectedVersion: fixture.match.stateVersion,
+        action,
+      });
+      replay.execute(fold);
+      replay.drainEvents();
+    }
+
+    expect(fixture.match.status).toBe('finished');
+    expect(fixture.room.status).toBe('closed');
+    expect(fixture.actions).toHaveLength(commandCount);
+    expect(fixture.snapshots.at(-1)).toMatchObject({
+      version: fixture.match.stateVersion,
+      state: expect.objectContaining({ status: 'finished' }),
+    });
+    expect(fixture.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ eventType: 'MATCH_FINISHED' }),
+      ]),
+    );
+
+    const actionCount = fixture.actions.length;
+    await expect(
+      executeAction(1, 1, {
+        clientActionId: '00000000-0000-4000-8000-000000009999',
+        expectedVersion: fixture.match.stateVersion,
+        action: { type: 'ABANDON_MATCH' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_GAME_ACTION', statusCode: 400 });
+    expect(fixture.actions).toHaveLength(actionCount);
+
+    await expect(joinRoom(1, 3)).rejects.toMatchObject({
+      code: 'MATCH_CONFLICT',
+      statusCode: 409,
+    });
+    await expect(startRoom(1, 1)).rejects.toMatchObject({
+      code: 'MATCH_CONFLICT',
+      statusCode: 409,
+    });
   });
 
   test('recovers an identical command after a cross-instance unique constraint race', async () => {

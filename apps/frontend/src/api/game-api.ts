@@ -17,6 +17,7 @@ export interface GameRoom {
   visibility: 'public';
   players?: RoomParticipant[];
   activeMatchId?: number | null;
+  completedMatchId?: number | null;
 }
 
 export interface RoomParticipant {

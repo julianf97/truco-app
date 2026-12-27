@@ -793,6 +793,20 @@ export default function GameTestPage({
             ) : null}
           </div>
         </div>
+        {isFinished && !isAbandoned ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d8bc78] bg-[#fff8e8] p-3 text-sm text-[#5f430d]">
+            <span className="font-semibold">
+              La mesa se cerró. Podés revisar el resultado y el historial de la partida en esta pantalla.
+            </span>
+            <button
+              type="button"
+              onClick={onBack}
+              className="rounded-lg border border-[#b7873d] bg-[#fffdfa] px-3 py-1.5 text-sm font-bold text-[#5f430d]"
+            >
+              Volver a mesas
+            </button>
+          </div>
+        ) : null}
         {isAbandoned ? (
           <p className="mt-4 rounded-xl border border-[#e0bd77] bg-[#fff8e8] p-3 text-sm font-semibold text-[#5f430d]">
             {abandonedByCurrentPlayer

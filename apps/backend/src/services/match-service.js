@@ -129,6 +129,25 @@ function conflict(message) {
   return new AppError(message, 409, 'MATCH_CONFLICT');
 }
 
+function isTerminalMatchStatus(status) {
+  return (
+    status === MATCH_STATUSES.FINISHED || status === MATCH_STATUSES.CANCELLED
+  );
+}
+
+async function closeRoomForTerminalMatch(match, transaction) {
+  if (!match.roomId || !isTerminalMatchStatus(match.status)) return false;
+
+  const room = await Room.findByPk(match.roomId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (!room || room.status === ROOM_STATUSES.CLOSED) return false;
+
+  await room.update({ status: ROOM_STATUSES.CLOSED }, { transaction });
+  return true;
+}
+
 async function ensureUserHasNoActiveMatch(userId, transaction) {
   const activeParticipation = await MatchPlayer.findOne({
     where: { userId },
@@ -844,11 +863,6 @@ export async function listRooms() {
         model: Match,
         as: 'matches',
         attributes: ['id', 'status'],
-        where: {
-          status: {
-            [Op.in]: [MATCH_STATUSES.PENDING, MATCH_STATUSES.IN_PROGRESS],
-          },
-        },
         required: false,
       },
     ],
@@ -860,11 +874,25 @@ export async function listRooms() {
 
   return rooms.map((room) => {
     const serialized = room.toJSON();
-    const activeMatch =
-      serialized.matches?.find(
-        (match) => match.status === MATCH_STATUSES.IN_PROGRESS,
-      ) ?? null;
-    return { ...serialized, activeMatchId: activeMatch?.id ?? null };
+    const matches = serialized.matches ?? [];
+    const activeMatch = matches.find(
+      (match) => match.status === MATCH_STATUSES.IN_PROGRESS,
+    );
+    const completedMatch = matches
+      .filter(
+        (match) =>
+          match.status === MATCH_STATUSES.FINISHED ||
+          match.status === MATCH_STATUSES.CANCELLED,
+      )
+      .sort((first, second) => second.id - first.id)[0];
+    return {
+      ...serialized,
+      activeMatchId: activeMatch?.id ?? null,
+      completedMatchId:
+        serialized.status === ROOM_STATUSES.CLOSED
+          ? (completedMatch?.id ?? null)
+          : null,
+    };
   });
 }
 
@@ -1292,15 +1320,10 @@ export async function executeAction(
           transaction,
           { resetTurnDeadlineForRoundNumber: activeRoundNumber },
         );
-        if (action.type === 'ABANDON_MATCH' && match.roomId) {
-          const room = await Room.findByPk(match.roomId, {
-            transaction,
-            lock: transaction.LOCK.UPDATE,
-          });
-          if (room) {
-            await room.update({ status: ROOM_STATUSES.CLOSED }, { transaction });
-          }
-        }
+        // Match completion and room closure are one authoritative transition.
+        // The room is closed before the transaction commits, while match history,
+        // snapshot, events, and state version are persisted in this same unit.
+        const roomClosed = await closeRoomForTerminalMatch(match, transaction);
         await synchronizePersistedActionRounds(
           actionRoundNumbers,
           roundsByNumber,
@@ -1365,7 +1388,7 @@ export async function executeAction(
           turnDurationSeconds: turn.turnDurationSeconds,
           turnDeadlineAt: turn.turnDeadlineAt,
           participantUserIds: participants.map((participant) => participant.userId),
-          lobbyChanged: action.type === 'ABANDON_MATCH',
+          lobbyChanged: roomClosed,
         };
       });
     } catch (error) {
