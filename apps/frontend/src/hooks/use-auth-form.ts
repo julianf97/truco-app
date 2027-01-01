@@ -1,5 +1,6 @@
-﻿import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AUTH_MODES } from '../constants/auth.js';
+import { IS_AUTH0 } from '../constants/auth-provider.js';
 import type {
   AuthFormValues,
   AuthMode,
@@ -15,22 +16,26 @@ const INITIAL_VALUES: AuthFormValues = {
   confirmPassword: '',
 };
 
-function validate(values: AuthFormValues, mode: AuthMode): FormErrors {
+export function validateAuthForm(values: AuthFormValues, mode: AuthMode, passwordMinLength = 12): FormErrors {
   const errors: FormErrors = {};
 
   if (
     mode === AUTH_MODES.REGISTER &&
-    !/^[a-zA-Z0-9_]{3,255}$/.test(values.username)
+    !(IS_AUTH0 ? /^[a-zA-Z0-9_]{3,30}$/ : /^[a-zA-Z0-9_]{3,255}$/).test(values.username)
   ) {
-    errors.username = 'Mínimo 3 caracteres: letras, números o _.';
+    errors.username = IS_AUTH0 ? 'Usá entre 3 y 30 caracteres: letras, números o _.' : 'Mínimo 3 caracteres: letras, números o _.';
   }
 
   if (!/^\S+@\S+\.\S+$/.test(values.email)) {
     errors.email = 'Ingresá un email válido.';
   }
 
-  if (values.password.length < 12) {
-    errors.password = 'Mínimo 12 caracteres.';
+  if (!values.password) {
+    errors.password = 'Ingresá tu contraseña.';
+  } else if (mode === AUTH_MODES.REGISTER && values.password.length < passwordMinLength) {
+    errors.password = `Usá al menos ${passwordMinLength} caracteres.`;
+  } else if (IS_AUTH0 && mode === AUTH_MODES.REGISTER && new TextEncoder().encode(values.password).length > 72) {
+    errors.password = 'Usá una contraseña de hasta 72 bytes.';
   }
 
   if (
@@ -48,7 +53,10 @@ export default function useAuthForm(
   onSubmit: (
     credentials: LoginCredentials | RegisterCredentials,
   ) => Promise<boolean>,
+  passwordMinLength = 12,
+  onValidationError?: (errors: FormErrors) => void,
 ) {
+  const submitting = useRef(false);
   const [values, setValues] = useState<AuthFormValues>(INITIAL_VALUES);
   const [errors, setErrors] = useState<FormErrors>({});
 
@@ -61,10 +69,12 @@ export default function useAuthForm(
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const nextErrors = validate(values, mode);
+    if (submitting.current) return;
+    const nextErrors = validateAuthForm(values, mode, passwordMinLength);
     setErrors(nextErrors);
 
     if (Object.keys(nextErrors).length > 0) {
+      onValidationError?.(nextErrors);
       return;
     }
 
@@ -76,11 +86,11 @@ export default function useAuthForm(
       mode === AUTH_MODES.REGISTER
         ? { ...baseCredentials, username: values.username.trim() }
         : baseCredentials;
-    const wasSuccessful = await onSubmit(credentials);
-
-    if (wasSuccessful) {
-      setValues(INITIAL_VALUES);
-    }
+    submitting.current = true;
+    try {
+      const wasSuccessful = await onSubmit(credentials);
+      if (wasSuccessful) setValues(INITIAL_VALUES);
+    } finally { submitting.current = false; }
   }
 
   return { errors, handleChange, handleSubmit, values };

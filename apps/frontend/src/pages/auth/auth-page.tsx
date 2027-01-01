@@ -12,7 +12,7 @@ import GoogleUsernameForm from '../../components/auth/google-username-form.js';
 import LoginForm from '../../components/auth/login-form.js';
 import RegisterForm from '../../components/auth/register-form.js';
 import { AUTH_MODES } from '../../constants/auth.js';
-import useAuthentication from '../../hooks/use-authentication.js';
+import useAuthentication from '../../hooks/use-legacy-authentication.js';
 import type {
   AuthMode,
   AuthUser,

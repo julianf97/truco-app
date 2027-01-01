@@ -1,3 +1,5 @@
+import { IS_AUTH0 } from '../constants/auth-provider.js';
+import { refreshAuth0Session, resetAuth0Session } from '../services/auth0-session.js';
 import type { AuthResponse } from '../types/auth.js';
 import {
   clearSession,
@@ -104,6 +106,7 @@ async function fetchApi(path: string, options: RequestInit) {
 }
 
 async function refreshSession() {
+  if (IS_AUTH0) { await refreshAuth0Session(); return; }
   const refreshToken = getRefreshToken();
 
   if (!refreshToken) {
@@ -184,11 +187,10 @@ export async function request<T>(
 
     refreshedAccessToken = storedAccessToken;
   } catch {
-    clearSession();
+    if (!IS_AUTH0) clearSession();
     throw originalError;
   }
-
-  return toResult<T>(
-    await fetchApi(path, withAccessToken(options, refreshedAccessToken)),
-  );
+  const retry = await fetchApi(path, withAccessToken(options, refreshedAccessToken));
+  if (IS_AUTH0 && retry.status === 401) resetAuth0Session(true);
+  return toResult<T>(retry);
 }

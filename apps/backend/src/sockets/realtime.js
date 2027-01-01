@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
 import { getJwtConfig } from '../config/jwt.js';
 import { findEnabledUserById } from '../repositories/user-repository.js';
+import { getAuthProvider } from '../config/auth0.js';
 
 let realtimeServer = null;
 const LOBBY_ROOM = 'lobby:public';
@@ -31,6 +32,15 @@ async function authenticateSocket(socket) {
   const token = socket.handshake.auth?.token;
   if (typeof token !== 'string' || token.length === 0) {
     throw new Error('A bearer access token is required.');
+  }
+
+  if (getAuthProvider() === 'auth0') {
+    const { authenticateAuth0Token } = await import('../services/auth0-token-service.js');
+    const identity = await authenticateAuth0Token(token);
+    socket.data.userId = identity.userId;
+    socket.data.authExpiresAt = identity.expiresAt;
+    socket.data.auth0Token = token;
+    return;
   }
 
   let payload;
@@ -71,12 +81,40 @@ export function attachRealtimeServer(httpServer) {
   io.use((socket, next) => {
     authenticateSocket(socket)
       .then(() => next())
-      .catch((error) => next(error instanceof Error ? error : new Error('Socket authentication failed.')));
+      .catch((error) => {
+        const failure = error instanceof Error ? error : new Error('Socket authentication failed.');
+        failure.data = { code: 'AUTHENTICATION_REQUIRED' };
+        next(failure);
+      });
   });
 
   io.on('connection', (socket) => {
     socket.join(userRoom(socket.data.userId));
     socket.join(lobbyRoom());
+    if (socket.data.auth0Token) {
+      const revalidate = async () => {
+        try {
+          const { authenticateAuth0Token } = await import('../services/auth0-token-service.js');
+          await authenticateAuth0Token(socket.data.auth0Token);
+          if (Date.now() >= socket.data.authExpiresAt) throw new Error('Expired token.');
+        } catch {
+          socket.emit('auth:expired');
+          socket.disconnect(true);
+        }
+      };
+      const interval = setInterval(revalidate, 30000);
+      const expiry = setTimeout(() => {
+        socket.emit('auth:expired');
+        socket.disconnect(true);
+      }, Math.min(Math.max(0, socket.data.authExpiresAt - Date.now()), 2147483647));
+      interval.unref?.();
+      expiry.unref?.();
+      socket.on('disconnect', () => {
+        clearInterval(interval);
+        clearTimeout(expiry);
+        delete socket.data.auth0Token;
+      });
+    }
   });
 
   realtimeServer = io;

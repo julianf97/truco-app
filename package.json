@@ -12,12 +12,13 @@
     "dev:backend": "npm run dev --workspace=@truco/backend",
     "build": "npm run build --workspace=@truco/shared-types && npm run build --workspace=@truco/game-engine && npm run build --workspace=@truco/frontend && npm run build --workspace=@truco/backend",
     "lint": "eslint .",
-    "test": "npm-run-all --serial test:engine test:backend",
+    "test": "npm-run-all --serial test:engine test:backend test:frontend",
     "typecheck": "npm run typecheck --workspace=@truco/shared-types && npm run typecheck --workspace=@truco/game-engine && npm run typecheck --workspace=@truco/frontend",
     "format": "prettier --check .",
     "test:engine": "npm run test --workspace=@truco/game-engine",
     "test:backend": "npm run test --workspace=@truco/backend",
-    "test:db-integration": "npm run test:db-integration --workspace=@truco/backend"
+    "test:db-integration": "npm run test:db-integration --workspace=@truco/backend",
+    "test:frontend": "npm run test --workspace=@truco/frontend"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

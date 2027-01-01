@@ -47,6 +47,18 @@ if (process.exitCode !== 1) {
     backendDirectory,
     '../../node_modules/jest/bin/jest.js',
   );
+  // Never reuse the configured schema: each invocation owns a bounded unique namespace.
+  const runSchema = `${testSchema.slice(0, 24)}_run_${process.pid}_${Date.now()}`;
+  if (
+    !identifierPattern.test(runSchema) ||
+    runSchema.length > 63 ||
+    runSchema === productionSchema
+  ) {
+    throw new Error('The generated test schema is invalid.');
+  }
+  console.log(
+    `Running database integration tests in isolated schema ${runSchema}.`,
+  );
   const result = spawnSync(
     process.execPath,
     [
@@ -64,6 +76,7 @@ if (process.exitCode !== 1) {
         NODE_ENV: 'test',
         RUN_DB_INTEGRATION_TESTS: 'true',
         DB_USE_TEST_SCHEMA: 'true',
+        DB_TEST_SCHEMA: runSchema,
       },
       stdio: 'inherit',
     },

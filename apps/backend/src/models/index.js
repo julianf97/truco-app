@@ -1,3 +1,5 @@
+import Auth0Identity from './auth0-identity.js';
+import Auth0Session from './auth0-session.js';
 import registerAssociations from './associations.js';
 import User from './user.js';
 import Room from './room.js';
@@ -13,6 +15,7 @@ import RefreshToken from './refresh-token.js';
 import EmailVerificationCode from './email-verification-code.js';
 
 registerAssociations({
+  Auth0Identity,
   User,
   Room,
   RoomPlayer,
@@ -28,6 +31,8 @@ registerAssociations({
 });
 
 export {
+  Auth0Identity,
+  Auth0Session,
   User,
   Room,
   RoomPlayer,

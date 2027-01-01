@@ -3,6 +3,7 @@ import { getJwtConfig } from '../config/jwt.js';
 import { AUTH_ERROR_CODES } from '../constants/auth-constants.js';
 import AppError from '../errors/app-error.js';
 import { findEnabledUserById } from '../repositories/user-repository.js';
+import { getAuthProvider } from '../config/auth0.js';
 
 export default async function authenticate(request, _response, next) {
   const authorization = request.get('Authorization');
@@ -16,6 +17,16 @@ export default async function authenticate(request, _response, next) {
         AUTH_ERROR_CODES.TOKEN_REQUIRED,
       ),
     );
+  }
+
+  try {
+    if (getAuthProvider() === 'auth0') {
+      const { authenticateAuth0Token } = await import('../services/auth0-token-service.js');
+      request.auth = await authenticateAuth0Token(match[1]);
+      return next();
+    }
+  } catch (error) {
+    return next(error);
   }
 
   let payload;

@@ -16,17 +16,20 @@
     "test:watch": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --watch",
     "test:coverage": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand --coverage",
     "db:sync": "node src/db/scripts/sync.js",
-    "db:reset": "node src/db/scripts/reset.js"
+    "db:reset": "node src/db/scripts/reset.js",
+    "db:auth0": "node src/db/scripts/create-auth0-tables.js"
   },
   "dependencies": {
     "@truco/game-engine": "^0.1.0",
     "@truco/shared-types": "^0.1.0",
     "bcrypt": "^6.0.0",
+    "cookie": "^0.7.2",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.1.0",
     "express-validator": "^7.3.2",
     "google-auth-library": "^11.4.1",
+    "jose": "^6.3.1",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
     "pg-hstore": "^2.3.4",

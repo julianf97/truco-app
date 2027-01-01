@@ -1,6 +1,6 @@
 import trucoLogo from '../../assets/auth/logos/truco-logo.png';
 
-export default function AuthHeader() {
+export default function AuthHeader({ subtitle = 'Ingresá para jugar' }: { subtitle?: string }) {
   return (
     <header className="relative text-center">
       <img
@@ -20,7 +20,7 @@ export default function AuthHeader() {
         <span className="h-px flex-1 bg-linear-to-l from-transparent to-[#BF9450]" />
       </div>
       <p className="mt-0.5 text-base font-normal text-[#33332F] [font-family:'Libre_Baskerville',Georgia,serif] md:text-lg lg:text-xl">
-        Ingresá para jugar
+        {subtitle}
       </p>
     </header>
   );

@@ -1,6 +1,8 @@
+import { IS_AUTH0 } from '../constants/auth-provider.js';
+import { refreshAuth0Session } from '../services/auth0-session.js';
 import { io, type Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../api/http-client.js';
-import { getAccessToken } from '../services/session-storage.js';
+import { getAccessToken, subscribeToSession } from '../services/session-storage.js';
 
 export interface MatchStartedNotification {
   matchId: number;
@@ -25,6 +27,24 @@ export type RealtimeConnectionStatus =
 
 let socket: Socket | null = null;
 let subscriberCount = 0;
+let lastToken = getAccessToken();
+let refreshedForToken: string | null = null;
+subscribeToSession(() => {
+  const token = getAccessToken();
+  if (socket && token !== lastToken) {
+    socket.disconnect();
+    if (token && subscriberCount > 0) socket.connect();
+  }
+  lastToken = token;
+});
+function recoverAuthentication() {
+  const token = getAccessToken();
+  if (!IS_AUTH0 || !token || refreshedForToken === token) return;
+  refreshedForToken = token;
+  void refreshAuth0Session().then(() => {
+    if (subscriberCount > 0 && getAccessToken() && !socket?.connected) socket?.connect();
+  }).catch(() => undefined);
+}
 
 function getSocket() {
   if (!socket) {
@@ -35,6 +55,10 @@ function getSocket() {
         callback(accessToken ? { token: accessToken } : {});
       },
       reconnection: true,
+    });
+    socket.on('auth:expired', recoverAuthentication);
+    socket.on('connect_error', (error: Error & { data?: { code?: string } }) => {
+      if (['AUTHENTICATION_REQUIRED', 'INVALID_TOKEN', 'AUTH_TOKEN_INVALID', 'AUTH_TOKEN_EXPIRED', 'UNAUTHORIZED'].includes(error.data?.code ?? '')) recoverAuthentication();
     });
   }
 

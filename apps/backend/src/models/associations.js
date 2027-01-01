@@ -1,4 +1,5 @@
 export default function registerAssociations({
+  Auth0Identity,
   User,
   Room,
   RoomPlayer,
@@ -12,6 +13,20 @@ export default function registerAssociations({
   RefreshToken,
   EmailVerificationCode,
 }) {
+  User.hasMany(Auth0Identity, {
+    foreignKey: 'userId',
+    as: 'auth0Identities',
+    onDelete: 'RESTRICT',
+    onUpdate: 'CASCADE',
+  });
+
+  Auth0Identity.belongsTo(User, {
+    foreignKey: 'userId',
+    as: 'user',
+    onDelete: 'RESTRICT',
+    onUpdate: 'CASCADE',
+  });
+
   User.hasMany(Room, {
     foreignKey: 'ownerId',
     as: 'ownedRooms',

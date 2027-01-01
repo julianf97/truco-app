@@ -14,7 +14,7 @@ export default function FormField({
   label,
 }: FormFieldProps) {
   return (
-    <div className="relative grid gap-1 text-left">
+    <div className="relative grid content-start gap-1 text-left">
       <label className="text-sm font-medium text-[#252521]" htmlFor={htmlFor}>
         {label}
       </label>
